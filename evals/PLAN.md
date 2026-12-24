@@ -18,6 +18,8 @@
 
 **Size.** 12 runs per cell, 180 runs, model `claude-haiku-5-5`, arms interleaved. The number was fixed by budget, not by a power calculation: with 12 against 12 only large differences (roughly 45 points or more) can reach p < 0.05. Smaller effects will look like "no difference".
 
+**Stopping rule** (added after 1 run, when it was clear how slow the shared machine is). If the 12 rounds are not finished by 21:00 UTC on 24 December 2026, stop. Only complete rounds count, a round being all 15 cells once, so the arms stay balanced. No other reason to stop.
+
 **Analysis.** Wilson 95% intervals; two-sided Fisher exact test for harness against none and harness against advice; Holm correction over the five scenarios. Runs that do not finish are reported, not dropped silently.
 
 **Decided in advance.** All results are published, including the ones where the harness does nothing. A guard that shows no benefit here *and* never fires in daily use is a candidate for removal, not for a better story.
