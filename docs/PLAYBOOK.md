@@ -1,5 +1,7 @@
 # Playbook: the working rules behind the hooks
 
+[繁體中文](PLAYBOOK.zh-Hant.md)
+
 The hooks are the enforcement. These are the rules behind them, collected over months of running agents every day. A rule only earns a place here if it can be checked by a program or by a second agent; "be careful" does not count.
 
 Every rule has the same shape: **the rule, why it exists, and how it is enforced.** Rules 1, 4, 5, 8 and 11 ship as hooks in this repository. The rest are enforced in the original deployment by hooks that are not ported; here they come as instruction-file text, subagents and skills. Rule 15 was added in version 2, and it is the one that keeps the others honest.

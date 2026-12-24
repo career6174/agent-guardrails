@@ -322,7 +322,7 @@ python3 harness.py try './ctl  stop prod-web'
 | **1 分鐘** | 上面第 1 步，然後重開 Claude Code | 痛點 1 至 4，用預設值 |
 | **10 分鐘** | 上面第 2 至 4 步。抄 [`templates/CLAUDE.md`](templates/CLAUDE.md)，填好括號 | 痛點 5，加一頁「規則相撞時邊條行先」 |
 | **每星期 10 分鐘** | 逢星期五講「harness review」 | 痛點 6。大部分價值喺呢度累積 |
-| **一個下晝** | 讀 [15 條工作守則](docs/PLAYBOOK.md)（英文），整好[分層記憶](templates/memory/README.md) | 檢查背後嘅做事方法 |
+| **一個下晝** | 讀 [15 條工作守則](docs/PLAYBOOK.zh-Hant.md)，整好[分層記憶](templates/memory/README.md) | 檢查背後嘅做事方法 |
 | **唔准裝任何嘢** | 將審查員同守則當文字貼：[docs/ADAPT.zh-Hant.md](docs/ADAPT.zh-Hant.md) | 有諗法，冇強制。其他 AI 助手都係睇呢份 |
 
 其他設定同 Windows 裝法見 [INSTALL.md](INSTALL.md)（英文）。
