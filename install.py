@@ -113,7 +113,7 @@ def add_hooks(settings: dict) -> list[str]:
     for event, matcher, script in HOOKS:
         if registered(settings, event, script):
             continue
-        group: dict = {"hooks": [{"type": "command", "command": hook_command(script)}]}
+        group: dict = {"hooks": [{"type": "command", "command": hook_command(script), "timeout": 15}]}
         if matcher:
             group = {"matcher": matcher, **group}
         settings.setdefault("hooks", {}).setdefault(event, []).append(group)

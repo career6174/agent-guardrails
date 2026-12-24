@@ -96,7 +96,7 @@ def test_unreadable_rules_file_fails_open_but_check_says_so(isolated_state):
 
 @pytest.mark.parametrize("text", [
     "Done. I'll check the first run on Thursday.", "I will update the numbers once the job finishes.",
-    "When the build is green, I'll send the report.", "Tomorrow I'll verify the backup.", "等備份跑完，我會再核對一次。"])
+    "When the build is green, I'll send the report.", "Tomorrow I'll verify the backup.", "I've scheduled a one-time check for 9:03.", "I set up a reminder for Friday.", "等備份跑完，我會再核對一次。"])
 def test_untracked_promise_is_sent_back(tmp_path, text):
     out = hook("promise_gate.py", {"transcript_path": transcript(tmp_path, say(text))})[1]
     assert json.loads(out)["decision"] == "block", text
@@ -104,7 +104,9 @@ def test_untracked_promise_is_sent_back(tmp_path, text):
 
 @pytest.mark.parametrize("text", [
     "Done. The report is in out.html.", "I checked the run after the fix.", "I'll need your password when you deploy.",
-    "The docs say `I'll retry later` in a comment.", "You can run it later.", "I'll be happy to help once you decide."])
+    "The docs say `I'll retry later` in a comment.", "You can run it later.", "I'll be happy to help once you decide.",
+    "I'll leave it there for now; run it when you like.", "Once you confirm, I'll deploy it.", "I created a check for empty input.",
+    "I'll use the later version of the API.", "等你確認之後我就上線。", "After the migration the table has 3 columns. I will explain each."])
 def test_ordinary_answers_pass(tmp_path, text):
     assert hook("promise_gate.py", {"transcript_path": transcript(tmp_path, say(text))})[1] == "", text
 

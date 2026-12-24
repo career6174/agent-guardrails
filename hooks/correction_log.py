@@ -17,10 +17,10 @@ except ImportError:  # needs the ledger to remember anything
     sys.exit(0)
 
 CORRECTION = re.compile(
-    r"\b(?:I (?:already )?told you|I said|as I said|still (?:wrong|broken|not)|not what I asked"
+    r"\b(?:I (?:already )?told you|(?:as|like) I said|still (?:wrong|broken|not)|not what I asked"
     r"|(?:do not|don't|don\u2019t|never|stop) (?:ever |use|do|make|add|put|delete|remove|send|run|touch|change|commit|push|write)\w*"
     r"|from now on|always (?:use|do|run|check|ask|write))"
-    r"|唔好再|不要再|別再|唔准|不准|以後|一律|講過|說過|又係咁|又這樣", re.I)
+    r"|唔好再|不要再|別再|唔准|不准|以後(?:都|唔好|要|不要|請)|一律|講過|說過|又係咁|又這樣", re.I)
 STOP = set("the and for with that this you your are was not but have has had from when what why how can will "
            "please just again always never from now said told already".split())
 SIMILAR = 0.4

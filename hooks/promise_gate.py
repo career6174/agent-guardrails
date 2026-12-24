@@ -20,13 +20,19 @@ except ImportError:
     def log(*_args, **_kwargs):
         pass
 
-LATER = (r"(?:once|when|after|as soon as|tomorrow|later|next (?:week|time|run)|tonight|in (?:an?|\d+) (?:hour|minute|day|week)s?"
-         r"|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)")
+LATER = (r"(?:(?:once|when|after|as soon as)(?! you\b| your\b)|tomorrow|later|next (?:week|time|run)|tonight"
+         r"|in (?:an?|\d+) (?:hour|minute|day|week)s?|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)")
+DO = (r"(?:check|verify|confirm|update|fix|run|rerun|retry|follow|report|come back|get back|send|review|look|revisit|monitor|watch|finish"
+      r"|continue|remind|tell|let you know|notify|deliver|post|merge|deploy|clean)")
+I_WILL = r"\bI(?:'|\u2019)?(?:ll| will) (?:then |also )?"
+# "Once you confirm, I'll deploy" is not caught: the user has to come back first, and then the session is there.
 PROMISE = re.compile(
-    rf"\bI(?:'|\u2019)?(?:ll| will) (?!be happy|be glad|need)[^.\n]{{0,80}}?\b{LATER}\b"
-    rf"|\b{LATER}\b[^.\n]{{0,60}}?,? I(?:'|\u2019)?(?:ll| will) (?:check|verify|update|fix|run|follow|report|come back|send|review|look)"
-    r"|\bI(?:'|\u2019)?(?:ve| have)? (?:scheduled|set up|set|created) an? [^.\n]{0,30}?(?:check|reminder|follow-up|timer)\b"  # a timer dies with the session
-    r"|(?:等|到時|之後|聽日|明天|下週|下星期|遲啲|稍後)[^。\n]{0,20}(?:我會|我再|我就|再幫你)", re.I)
+    rf"{I_WILL}{DO}\b[^.\n]{{0,80}}?\b{LATER}\b"
+    rf"|\b{LATER}\b[^.\n]{{0,60}}?,? {I_WILL}{DO}\b"
+    r"|\bI(?:'|\u2019)?(?:ve| have)? scheduled (?:an?|the) "  # a session timer dies with the session
+    r"|\bI(?:'|\u2019)?(?:ve| have)? (?:set up|set|created) an? [^.\n]{0,20}?(?:reminder|follow-up|timer)\b"
+    r"|(?:等(?!你)|到時|聽日|明天|下週|下星期|遲啲|稍後)[^。\n]{0,20}(?:我會|我再|我就|再幫你)", re.I)
+TAIL_BYTES = 8_000_000
 WAIT_LINE = re.compile(r"\bWAIT\b[^\n]*review-by:\s*\d{4}-\d{2}-\d{2}")
 STARTED = re.compile(r"(?:agentId|running in background with ID): ?([A-Za-z0-9_-]+)")
 FINISHED = re.compile(r'<task-id>([A-Za-z0-9_-]+)</task-id>|"task_id": "([A-Za-z0-9_-]+)"')
@@ -87,7 +93,10 @@ def main() -> int:
         lines = []
         transcript = Path(event.get("transcript_path") or "")
         if transcript.is_file():
-            for raw in transcript.read_text(encoding="utf-8", errors="ignore").splitlines():
+            with open(transcript, "rb") as fh:  # the end is enough, and a long session must stay fast
+                fh.seek(max(0, transcript.stat().st_size - TAIL_BYTES))
+                raw_lines = fh.read().decode("utf-8", "ignore").splitlines()
+            for raw in raw_lines:
                 try:
                     lines.append(json.loads(raw))
                 except json.JSONDecodeError:

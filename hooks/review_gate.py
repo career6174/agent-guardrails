@@ -25,6 +25,7 @@ DELIVERABLE = re.compile(os.environ.get("REVIEW_GATE_PATTERN", r"\.(html|py|sql|
 REVIEWER = os.environ.get("REVIEW_GATE_AGENT", "reviewer")
 MAX_BLOCKS = int(os.environ.get("REVIEW_GATE_MAX_BLOCKS", 3))
 STATE_DIR = Path(os.environ.get("REVIEW_GATE_DIR", Path.home() / ".cache" / "agent-guardrails"))
+TAIL_BYTES = 30_000_000
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
@@ -61,7 +62,10 @@ def main() -> int:
         if not path.is_file():
             return 0
         lines = []
-        for raw in path.read_text(errors="ignore").splitlines():
+        with open(path, "rb") as fh:  # a very long session is read from the end, so the gate stays fast
+            fh.seek(max(0, path.stat().st_size - TAIL_BYTES))
+            raw_lines = fh.read().decode("utf-8", "ignore").splitlines()
+        for raw in raw_lines:
             try:
                 lines.append(json.loads(raw))
             except json.JSONDecodeError:
