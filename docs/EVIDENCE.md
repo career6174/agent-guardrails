@@ -1,67 +1,65 @@
 # Evidence: does it actually help?
 
-Short answer: on one real deployment, **an independent reviewer flagged at least one issue in 72% of the deliverables an agent was ready to hand over, and rejected 22% outright**. A flag is a finding, not a confirmed defect. Below is where that number comes from, how to recompute it, and what it does *not* prove.
+Three sources, from strongest to weakest: a controlled experiment you can repeat, a replay of real commands, and counts from the author's own daily use. Each one says what it does not show.
 
-## Where the data comes from
+## 1. Controlled experiment
 
-- One person's always-on assistant setup (several agent sessions a day on a cloud VM: coding, reports, scheduled jobs).
-- Every review verdict is appended to a ledger by a hook, so nobody has to remember to log anything.
-- Window: **2026-10-24 to 2026-11-22 (30 days)**, 136 sessions. Snapshot taken 2026-11-22; `summary.json` is static.
-- These numbers come from the original, larger private deployment. The three hooks in this repo are a clean-room port of its core and have not produced these numbers themselves.
-- Counted: verdicts from the main reviewer whose target is a file (1,675 rows, 713 files). Not counted: 1,234 rows keyed by reviewer run instead of by file (one per run, including interrupted runs), 124 rows on workflow targets, and verdicts from two other review agents. With every target of the main reviewer included, 873 of 1,566 targets (55.7%) were flagged on first review.
-- Only aggregates are published here. The raw ledger contains private file paths and stays private.
+@@EXP@@
 
-## Review gate
+## 2. False alarms: 14 days of real commands replayed
 
-| Metric | Value |
+A guard that stops normal work gets switched off, so this matters as much as what it catches. [`evals/replay.py`](../evals/replay.py) feeds past commands to the guards and prints what would have been stopped.
+
+| | |
 |---|---|
-| Review verdicts recorded | 1,675 |
-| Distinct deliverables reviewed | 713 |
-| Flagged on first review (conditional or rejected) | **512 (71.8%)** |
-| of which rejected outright | 158 (22.2%) |
-| Passed clean on first review | 21 (2.9%) |
-| First review did not finish (reviewer ran out of turn or was interrupted) | 180 (25.2%) |
-| Rejected deliverables that later moved off "rejected" | 73 of 158 (46%) |
-| Review rounds per deliverable | median 2, mean 2.35 |
+| Commands replayed | 5,159, from 212 randomly drawn transcripts (10 to 24 December 2026) |
+| Would have been stopped | 2 |
+| Of those, false alarms | 0. Both were real permanent deletes, of the agent's own scratch files |
 
-These 713 deliverables were ones the authoring agent considered ready to hand over. Without the gate they would have been delivered with no independent check.
+**What this does not show.** The machine these commands come from already refuses permanent deletes, so its agents have learned to avoid them. That makes this a fair test for false alarms and no test at all of how many bad commands are caught. Run it on your own history: `python3 evals/replay.py`.
 
-## Stop gates (same deployment, hook logs)
+The experiment did find false alarms that the replay did not: `rmdir`, delete commands inside text that was only being written to a file, and "I'll update you when the reviewer is back" while the reviewer was still running. All three are fixed and have tests.
 
-| Gate | Since | What the log shows |
+## 3. Counts from daily use
+
+![First review of 2,240 deliverables](review-outcomes.svg)
+
+One person's always-on setup on a cloud machine: coding, reports, scheduled jobs. Every verdict is written to a ledger by a hook. These numbers come from the larger private deployment; the hooks here are a clean-room version of its core and did not produce them.
+
+| First independent review | 24 Oct to 22 Nov 2026 (published with version 1) | 24 Oct to 23 Dec 2026 |
 |---|---|---|
-| "No delivery without review" stop gate | 2026-11-05 | blocked a final answer **357** times (blocks, not distinct answers: one session can be blocked more than once) |
-| "A promise needs a tracked follow-up" gate | 2026-11-15 | of 86 final answers containing "I'll do X once Y", **55** had no tracked follow-up and were sent back |
+| Deliverables | 713 | 2,240 |
+| Flagged (conditional or rejected) | 512 (71.8%) | 1,563 (69.8%) |
+| of which rejected outright | 158 (22.2%) | 264 (11.8%) |
+| Passed clean | 21 (2.9%) | 262 (11.7%) |
+| Review did not finish | 180 (25.2%) | 415 (18.5%) |
 
-## A worked example: this repository
+| Other counts | |
+|---|---|
+| Final answers containing a promise, 15 Nov to 24 Dec | 226; 116 (51%) had no follow-up written down |
+| Registered hooks, 18 Aug to 24 Dec | 1, peak 66 on 18 Dec, 63 at the end |
+| Instruction file | 5,494 bytes on 19 Aug, 30,921 bytes on 23 Dec |
+| Audit of 54 parts on 19 Dec | 17 active, 8 protected, 29 left no trace to judge them by |
+| Time the main pre-tool hook adds to each call | median 0.2 s, slowest 5% over 1.0 s, on a busy machine |
 
-The hooks here went through the same loop before release.
+**What this does not show.**
 
-| Review round | What the independent reviewer found | Tests after the fix |
-|---|---|---|
-| 1 | The delete guard missed six spellings (absolute path, `xargs`, `find -delete`, `bash -c`, subshell, newline) and wrongly blocked `git stash pop` | 9 → 35 |
-| 2 | `sudo -u`, `bash -lc`, `eval`, `git push origin +main`, `git branch -D` got through; a commit message containing "reset --hard" was wrongly blocked | 35 → 50 |
-| 3 | Re-running the same test command after each edit would trip the repeat guard; the review gate could be silently exhausted for a file | 50 → 52 |
-| 4 | Pass | 52 |
-| 5 (final approver, a different model run) | Shell keywords hid the delete (`for … do`, `if … then`, `{ }`, `timeout`, `xargs -n 1`); the delete guard could crash on `tool_input: null`; a claim in the playbook was broader than the code | 53 → 62 |
-
-The first version had passing tests and a green CI run. It was still wrong in ways its author did not see.
+- **No control group.** Outright rejections fell from about 22% in the first month to 7% in the second, but the review model, the rules and the kind of work changed too. It cannot be credited to the harness.
+- **The reviewer is also a model.** A flag is a finding, not a confirmed defect. Nobody labelled the 1,563 flags as true or false.
+- **One user, two months.** Your rates will differ.
+- Only targets that are files are counted. Raw ledgers contain private paths and stay private.
 
 ## Recompute it yourself
 
-Keep a ledger of your own reviews (one JSON line per verdict), then:
-
 ```bash
-python3 evidence/compute.py path/to/ledger.jsonl
+python3 evals/score.py evals/results.jsonl       # the experiment, from its raw results
+python3 evals/run.py --runs 12 --out mine.jsonl  # run it again (costs tokens)
+python3 evals/replay.py                          # false alarms on your own history
+python3 evidence/compute.py path/to/ledger.jsonl # review counts, from a ledger of your own
 ```
 
-The published numbers are the output of that script on the filtered ledger, with the original labels mapped to pass / conditional / reject / incomplete: see [`evidence/summary.json`](../evidence/summary.json).
+A ledger has one JSON line per verdict: `{"target": "/path/of/deliverable", "verdict": "pass|conditional|reject|incomplete", "ts": 1790000000}`. Published summaries: [`summary.json`](../evidence/summary.json) (version 1), [`summary-2026-12.json`](../evidence/summary-2026-12.json).
 
-## What this does not prove
+## How this repository was reviewed
 
-- **No control group.** There is no "same work without the gate" arm, so this is not a measured reduction in defects. It is a count of findings that would otherwise have shipped unreviewed.
-- **The reviewer is also a model.** A flag is a finding, not a confirmed defect. Nobody labelled the 512 flags as true or false positives. The worked example above is the part that was checked by hand.
-- **One user, one month.** Different work and different models will give different rates.
-- **Many items never reached a clean pass.** The last recorded verdict was "pass" for only 67 of 713. Conditional verdicts usually mean "fine to use, note the caveats", but the ledger does not record what the user did next.
-
-The roadmap item that would close most of these gaps: a labelled set of real agent transcripts, measuring catch rate and false-block rate per hook.
+@@REVIEWLOG@@

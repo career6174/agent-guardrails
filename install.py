@@ -277,7 +277,12 @@ def uninstall(cfg: Path, dry: bool) -> int:
             print(f"  Kept {dst} (this installer did not create it, so it is yours).")
     if not dry and (cfg / MANIFEST).exists():
         (cfg / MANIFEST).unlink()
-    print(f"The downloaded folder is still at {REPO}. Move it to the trash when you no longer need it.")
+    leftovers = [REPO, *sorted(cfg.glob("settings.json.bak-agent-guardrails-*")), cfg / "guardrail-rules.json",
+                 Path(os.environ.get("AGENT_GUARDRAILS_STATE") or Path.home() / ".cache" / "agent-guardrails")]
+    print("Left for you to keep or move to the trash:")
+    for path in leftovers:
+        if path.exists():
+            print(f"  {path}")
     return 0
 
 
@@ -308,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--doctor", action="store_true", help="check the install and run the block demo")
     parser.add_argument("--dry-run", action="store_true", help="show the changes without writing them")
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)  # keep our lines and the demo's lines in order when piped
     if sys.version_info < (3, 10):
         print("agent-guardrails needs Python 3.10 or newer.", file=sys.stderr)
         return 1

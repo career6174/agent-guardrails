@@ -116,7 +116,7 @@ Use this when the installer stops (for example your `settings.json` is not valid
 ```bash
 python3 ~/.claude/agent-guardrails/harness.py add-rule \
   --id no-prod-restart \
-  --pattern '(restart|stop) prod-' \
+  --pattern '(restart|stop)\s+prod-' \
   --say 'Production is off limits. Report the problem instead.' \
   --incident 'an agent restarted production to clear a warning' \
   --must-block './ctl restart prod-db' \
@@ -130,6 +130,8 @@ python3 ~/.claude/agent-guardrails/harness.py add-rule \
 | `--say` | What the agent is told. Include what to do instead |
 | `--must-block`, `--must-allow` | The rule's own test, repeatable. A rule that fails it is refused, and one that is later edited into failing is switched off and reported by `harness.py check` |
 | `--warn` | Tell the agent instead of stopping it |
+
+Ask how a variation is treated, without running it: `harness.py try './ctl  stop prod-web'`. Use `\s+` for spaces and list the variations you know as `--must-block`. Three ready-made rules are in [`examples/guardrail-rules.json`](examples/guardrail-rules.json).
 
 Before you rely on a rule, replay your own history through it: `python3 ~/.claude/agent-guardrails/evals/replay.py`.
 

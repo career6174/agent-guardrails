@@ -3,177 +3,167 @@
 [![test](https://github.com/career6174/agent-guardrails/actions/workflows/test.yml/badge.svg)](https://github.com/career6174/agent-guardrails/actions/workflows/test.yml)
 [繁體中文版喺下面](#zh-hant)
 
-**A small, tested framework for making AI coding agents trustworthy in daily use: three hooks, a review loop, and the 14 working rules behind them.**
+**Turn each mistake your AI coding agent makes into a check it cannot forget. One command to install, ten minutes a week to keep it honest.**
 
-Built from months of running Claude Code agents around the clock. On that deployment, an independent reviewer flagged at least one issue in **72% of the 713 deliverables** an agent was about to hand over, of which 22% of all deliverables were rejected outright ([evidence and its limits](docs/EVIDENCE.md)).
+![An incident becomes a rule with one command; the next day the same mistake is blocked](docs/demo.svg)
+
+A *harness* is everything around the model: the checks, helpers and habits that decide whether you can trust it with real work. This one is the useful core of a private Claude Code setup in daily use since August 2026, cut down to what a stranger can copy:
+
+- six **hooks**: small programs Claude Code runs before a command, when you type, or when the agent wants to stop
+- two **subagents**: separate agents, one that reviews and one that looks for existing solutions
+- two **skills**: written procedures the agent follows, one to turn a mistake into a check, one for the weekly review
+- one maintenance script, `harness.py`
+
+Plain Python, nothing else to install, and the hooks are about 650 lines, so you can read them before you trust them.
+
+### Try it in five minutes
+
+```bash
+# 1. Install. Your settings are backed up first, and a second run changes nothing.
+curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh | bash
+cd ~/.claude/agent-guardrails
+
+# 2. See every guard stop a bad example and let a good one through.
+python3 harness.py check
+
+# 3. Protect the one thing that must never be touched.
+python3 harness.py add-rule --id no-prod-restart \
+  --pattern '(restart|stop)\s+prod-' --say 'Production is off limits. Report the problem instead.' \
+  --incident 'an agent restarted production to clear a warning' \
+  --must-block './ctl restart prod-db' --must-allow './ctl status prod-db'
+
+# 4. Ask whether a command would be stopped. It is not run.
+python3 harness.py try './ctl  stop prod-web'
+```
+
+Restart Claude Code and it is active. To remove it: `python3 install.py --uninstall`, which also lists the few files it leaves for you. Prefer a plugin? `claude plugin marketplace add career6174/agent-guardrails && claude plugin install agent-guardrails@agent-guardrails`
+
+**Contents:** [1. The pain points](#1-the-pain-points) · [2. How each one is solved](#2-how-each-one-is-solved) · [3. Keeping it alive](#3-keeping-it-alive) · [Copy it at your own price](#copy-it-at-your-own-price)
+
+## 1. The pain points
+
+Every row happened in the author's own setup.
+
+| | What goes wrong | What it cost |
+|---|---|---|
+| 1 | **It destroys work.** A permanent delete, or a git command that takes away unsaved edits | One `git stash` in a folder shared by several sessions swept away 6,033 uncommitted files |
+| 2 | **It says "done" without looking.** The summary is confident, the result was never opened | An independent reviewer found something to fix in 70% of 2,240 deliverables on first review |
+| 3 | **It promises and forgets.** "I'll check on Thursday", in a session that will not exist on Thursday | 116 of 226 such promises had no note anywhere |
+| 4 | **It repeats a mistake you already corrected.** Your correction lived in one conversation | You become the memory of the system |
+| 5 | **It touches the one thing it must not.** | Production once stayed down two hours longer, because an agent saw the error and only wrote it on a list |
+| 6 | **The rules themselves rot.** Every incident adds one, nothing removes one | From 1 hook to 66 in four months. Of 54 parts audited, 29 left no trace that could show whether they still helped |
+
+Writing "please be careful" in the instruction file does not solve these. A prompt is advice, and advice competes with everything else in a long task.
+
+## 2. How each one is solved
+
+One idea: **put a small program where the agent acts, and let a second agent judge what a program cannot.**
+
+| Pain | What stops it | File |
+|---|---|---|
+| 1. Destroys work | The command is checked before it runs. Permanent deletes, `reset --hard` and force pushes are refused, with a safe alternative. A plain `git stash` can be undone, so it is allowed; if several sessions share a folder, add the [ready-made rule](examples/guardrail-rules.json) | [`safe_delete_guard.py`](hooks/safe_delete_guard.py) |
+| 2. "Done" without looking | The agent cannot finish while a deliverable is unreviewed. The reviewer is a separate agent that must show evidence for every claim | [`review_gate.py`](hooks/review_gate.py), [`reviewer.md`](agents/reviewer.md) |
+| 3. Promises | "I'll do it later" is sent back once, with the line to put in `TODO.md`:<br>`- [ ] WAIT <what> \| condition: <checkable> \| review-by: 2027-01-15 \| then: <action>` | [`promise_gate.py`](hooks/promise_gate.py) |
+| 4. Repeated mistakes | Corrections are logged on your machine. The second time, the agent is told to build a check instead of apologising | [`correction_log.py`](hooks/correction_log.py), [`encode-the-fix`](skills/encode-the-fix/SKILL.md) |
+| 5. Off-limits things | Your own rules, as data: a pattern, a reason, one example it must stop and one it must let through | [`rule_guard.py`](hooks/rule_guard.py) |
+| 6. Rot | A weekly report of what to add, chase and delete | [`harness.py`](harness.py), [section 3](#3-keeping-it-alive) |
+
+Also included: [`repeat_guard.py`](hooks/repeat_guard.py) (stops the fifth identical call in a row) and [`scout.md`](agents/scout.md) (looks for an existing solution before anything is built).
+
+Three design choices hold it together. The checks run **outside the model**, so the five-hundredth call is treated like the first. **Maker and checker are different agents**, the same control banks use for payments. And every guard **steps aside when it breaks**: a crash lets the agent continue, and the two checks at the end of a turn let go after three tries (review) or one (promises).
+
+### Does it work?
+
+Numbers pending.
+
+## 3. Keeping it alive
+
+Most published setups stop at section 2. This is the part that took longest to learn.
+
+![Hook registrations grew from 1 to 66 in four months](docs/growth.svg)
+
+A harness grows because adding a rule feels safe and deleting one feels risky. So every rule here carries what you need to delete it later: **why it exists, an example that proves it, and a count of how often it fired.**
 
 ```mermaid
 flowchart LR
-    A[Agent wants to run a command] --> B{PreToolUse hooks}
-    B -- permanent delete / force push --> X[Blocked: use trash, ask first]
-    B -- identical call, 5th time --> Y[Blocked: change approach]
-    B -- ok --> C[Command runs]
-    C --> D[Agent writes a deliverable]
-    D --> E{Stop hook: reviewed since last edit?}
-    E -- no --> F[Independent reviewer subagent checks claims against raw evidence]
-    F --> D
-    E -- yes --> G[Delivered to the human]
+    A[Something goes wrong] --> B[Add a rule with its incident and two examples]
+    B --> C[It fires, or it does not. Both are counted]
+    C --> D{Friday, ten minutes}
+    D -- stopped normal work --> B
+    D -- useful --> C
+    D -- never fired in 90 days --> E[Delete it]
 ```
 
-## Install in one command
+| When | Do | What it catches |
+|---|---|---|
+| After an incident | Tell the agent "encode the fix", or run `harness.py add-rule` | The same mistake next month. A rule that fails its own examples is refused |
+| Every week, ten minutes | Say "harness review", or run `harness.py weekly ~/projects` | Corrections you made twice, promises that are due, rules that never fire, links in `CLAUDE.md` to files that are gone, an instruction file that got too long |
+| After an update, or when it feels quiet | `harness.py check` | A guard that broke silently. Each one is fired with a bad and a good example |
+| Before you trust a new rule | `evals/replay.py` | False alarms: your last 14 days of commands are replayed against it |
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh | bash
+What a weekly report looks like:
+
+```
+# Harness review, 2026-12-24 (last 7 days)
+
+## 1. What the guards did
+- review_gate: 1 (last fired 2026-12-22)
+    - block: 'reports/march.html'
+- rule:no-prod-restart: 1 (last fired 2026-12-23)
+    - block: './ctl restart prod-db'
+- safe_delete_guard: 1 (last fired 2026-12-24)
+    - block: 'git checkout -- src/prices.py'
+Read the examples. Any that stopped normal work: loosen the rule and add the example to must_allow.
+
+## 2. Corrections you had to make twice
+- 2x, still happening this week: 'I told you, never put raw order ids in the customer email'
+
+## 3. Promises that are due
+- TODO.md:1  due 2026-12-20: check the export
+1 due, 1 still waiting.
+
+## 4. Rules to question
+- no-old-api: 112 days old, never fired. Why it exists: v1 was switched off in August
+2 rules, 1 never fired in 90+ days.
+
+## 5. What every session pays for
+- CLAUDE.md: about 100 tokens, 21 lines
+    - points to a file that is gone: ./docs/pricing.md
+About 100 tokens loaded into every session (soft limit 2500).
+
+## Do this week
+1. Encode a repeated correction as a check: 'I told you, never put raw order ids in the customer email'
+2. Do it, re-date it, or strike it: TODO.md:1  due 2026-12-20: check the export
+3. Keep or delete rule no-old-api (never fired in 112 days)
+4. Fix or remove a dead path in CLAUDE.md: ./docs/pricing.md
 ```
 
-It downloads this repo next to your Claude Code config, registers the three hooks, copies the two subagents, and ends by showing you a live block. Your `settings.json` is backed up first, running it twice changes nothing, and `--uninstall` takes it all out again. [Other ways to install](#install-three-routes) · [Cannot install it as it is?](#if-you-cannot-install-it-whole)
+Three rules for pruning, learned the slow way:
 
-## 1. The problem
+1. **No trace, no rule.** If a part cannot tell you when it last fired, you cannot know whether to keep it.
+2. **Climb the ladder.** Make the mistake impossible; else catch it with a program; else with a test; only then write a sentence.
+3. **A sentence that became a check gets deleted.** Every line of the instruction file is paid for in every session.
 
-Agents that can edit files and run commands are productive, and they fail in a few predictable ways:
+## Copy it at your own price
 
-| What the agent does | What it costs you |
-|---|---|
-| Deletes permanently, or runs `git stash` / `reset --hard` in the wrong place | One stash swept away 6,033 uncommitted files that other sessions were using |
-| Retries the same failing call again and again | Tokens and time burn while the real error scrolls out of view |
-| Says "done" from its own summary, without opening the result | Reports with untraced numbers; jobs that "succeed" and do nothing |
-| Trusts silence: zero results, empty output, "no change" | A filter silently dropped 353 of 499 records before anything looked at them |
-| Makes a promise ("I'll check on Thursday") that no session will keep | Follow-ups quietly disappear |
-
-Telling the model to be careful does not fix this. A prompt is advice, and advice gets dropped halfway through a long task.
-
-## 2. The solution
-
-The thinking, in three questions asked of every failure in the table above:
-
-1. **Can a program detect it?** Then do not ask the model to remember. Put a check at the exact point where the agent acts (before a tool call, or at the moment it says "done").
-2. **If a program cannot, can a second agent?** Give it the result, not the author's opinion of the result, and make it show evidence for every claim.
-3. **What happens when the check itself is wrong?** It must step aside. A guard that traps the user is worse than no guard.
-
-So: put deterministic checks where the agent touches the world, and make a second agent verify the result before a human sees it.
-
-| Layer | What it does | In this repo |
+| You have | Do this | You get |
 |---|---|---|
-| **Guard the tool call** | Block destructive deletes and history rewrites; stop identical retries | [`hooks/safe_delete_guard.py`](hooks/safe_delete_guard.py), [`hooks/repeat_guard.py`](hooks/repeat_guard.py) |
-| **Gate the word "done"** | The agent cannot finish while a deliverable is unreviewed; editing after review re-arms the gate | [`hooks/review_gate.py`](hooks/review_gate.py) |
-| **Independent review** | A separate subagent must match every claim to evidence: a path and line, a command, a rendered page | [`agents/reviewer.md`](agents/reviewer.md) |
-| **Prior art first** | A read-only scout checks whether the thing already exists before anything is built | [`agents/scout.md`](agents/scout.md) |
-| **Working rules** | 14 rules, each with the reason it exists and how it is enforced | [`docs/PLAYBOOK.md`](docs/PLAYBOOK.md) |
-| **Instruction file and memory layout** | A short always-loaded rule file and a layered memory that does not rot | [`templates/CLAUDE.md`](templates/CLAUDE.md), [`templates/memory/`](templates/memory/README.md) |
+| **1 minute** | Step 1 above, then restart Claude Code | Pains 1 to 4, with the defaults |
+| **10 minutes** | Steps 2 to 4. Copy [`templates/CLAUDE.md`](templates/CLAUDE.md) and fill in the brackets | Pain 5, and one page of rules that say which one wins when two conflict |
+| **10 minutes a week** | "harness review" every Friday | Pain 6. This is where most of the value builds up |
+| **An afternoon** | Read the [15 working rules](docs/PLAYBOOK.md) and set up the [layered memory](templates/memory/README.md) | The way of working behind the hooks |
+| **No permission to install anything** | Paste the reviewer and the rules as text: [docs/ADAPT.md](docs/ADAPT.md) | The ideas without enforcement. Also covers other agent tools |
 
-## 3. Why this design
+Settings, Windows, one-project installs and troubleshooting are in [INSTALL.md](INSTALL.md).
 
-- **Rules the model cannot forget.** Hooks run outside the model. They behave the same on the first call and the five-hundredth.
-- **Maker and checker are different agents.** The reviewer gets the artefact, not the author's conclusion. Banks and insurers use the same control for payments and underwriting; here it is applied to agent output.
-- **Fail open.** A crashed guard lets the agent continue, and a gate gives up after three blocks on the same files. A broken guardrail never traps the user. Both behaviours are tested.
-- **Small enough to audit.** Three hooks, standard-library Python, no dependencies, under 300 lines. You can read all of it before you trust it.
-- **Measurable.** Every verdict and every block can be logged, so "does it help?" becomes a query you can run.
+## Limits
 
-## 4. Proof
+- It is a seatbelt, not a sandbox. It stops accidents; a disguised command gets through. Rules match text, so `grep "terraform destroy" notes.md` trips a rule about `terraform destroy`. Use `--must-allow` to pin down what should pass. For wider coverage of dangerous commands use [dcg](https://github.com/Dicklesworthstone/destructive_command_guard) or [cc-safety-net](https://github.com/kenryu42/cc-safety-net).
+- Rules as data is not a new idea: [hookify](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/hookify) and cc-safety-net have it too. What this adds is the life cycle: incident, proof, count, removal. The habit of measuring your own parts and deleting the losers is borrowed from [gstack](https://github.com/garrytan/gstack/blob/main/docs/cut-skills.md).
+- The reviewer is also a model. A flag is something to look at, not a proven defect.
+- One user's setup. Tested with Claude Code only. Hooks need Python 3.10+.
 
-From one deployment, 2026-10-24 to 2026-11-22 (30 days, 136 sessions). These numbers come from the original, larger private deployment. The three hooks in this repo are a clean-room port of its core and have not produced these numbers themselves.
-
-![First-review outcomes of 713 deliverables](docs/review-outcomes.svg)
-
-| | |
-|---|---|
-| Deliverables that went through independent review | **713** |
-| Flagged on first review (conditional or rejected) | **512 (71.8%)** |
-| Rejected outright on first review | 158 (22.2%) |
-| Passed clean on first review | 21 (2.9%) |
-| First review did not finish | 180 (25.2%) |
-| Times a final answer was blocked because nothing had been reviewed (since 2026-11-05) | 357 blocks |
-| Untracked promises caught and sent back (since 2026-11-15) | 55 of 86 |
-
-And this repository, reviewed with its own loop before release:
-
-| Review round | Found | Tests |
-|---|---|---|
-| 1 | Delete guard missed 6 spellings, e.g. `xargs`, `find -delete`, `bash -c` | 9 → 35 |
-| 2 | `sudo -u`, `bash -lc`, `eval`, `git push origin +main` got through | 35 → 50 |
-| 3 | Normal edit-and-retest loops would be blocked; gate could be exhausted | 50 → 52 |
-| 4 | Pass | 52 |
-| 5 (final approver) | Shell keywords hid the delete: `for … do`, `if … then`, `{ }`, `timeout`, `xargs -n 1`; one guard could crash on odd input | 53 → 62 |
-
-Round 1 started from green tests. The author's tests only covered what the author thought of.
-
-**Read the limits before quoting these numbers:** a flag is a reviewer finding, not a confirmed defect (the false-positive rate has not been measured); there is no control group; the reviewer is also a model; one user, one month. Method, recompute script and caveats are in [docs/EVIDENCE.md](docs/EVIDENCE.md).
-
-## Install: three routes
-
-Pick **one**. All three give you the same hooks and subagents.
-
-| Route | Command | Best when |
-|---|---|---|
-| **A. Terminal** (macOS, Linux, WSL, Git Bash) | `curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh \| bash` | You want it working in a minute |
-| **B. Ask your agent** | Paste into Claude Code: `Install agent-guardrails for me. Follow https://raw.githubusercontent.com/career6174/agent-guardrails/main/INSTALL.md and show me each command before you run it.` | You would rather watch the agent do it, or your setup is unusual |
-| **C. Claude Code plugin** | `claude plugin marketplace add career6174/agent-guardrails && claude plugin install agent-guardrails@agent-guardrails` | You manage everything as plugins; update and removal go through `/plugin` |
-
-Windows Command Prompt (PowerShell version in [INSTALL.md](INSTALL.md#other-routes)): `git clone https://github.com/career6174/agent-guardrails "%USERPROFILE%\.claude\agent-guardrails" && python "%USERPROFILE%\.claude\agent-guardrails\install.py"`
-
-What route A and B change on your machine:
-
-| Step | What happens | Safety |
-|---|---|---|
-| Download | Repo is cloned to `~/.claude/agent-guardrails` | Nothing else is fetched; no dependencies |
-| Hooks | Three entries are added to `~/.claude/settings.json` | Old file is backed up first; your other hooks and settings are untouched; invalid JSON makes it stop without writing |
-| Subagents | `reviewer.md` and `scout.md` are copied to `~/.claude/agents/` | If you already have a file with that name, yours is kept; uninstall removes only files it created |
-| Proof | A pretend dangerous command is fed to the delete guard and you see it blocked | Nothing real is deleted |
-
-```bash
-python3 ~/.claude/agent-guardrails/install.py --dry-run     # preview, write nothing
-python3 ~/.claude/agent-guardrails/install.py --doctor      # check an install
-python3 ~/.claude/agent-guardrails/install.py --uninstall   # remove what was added
-```
-
-Then restart Claude Code. Details, manual steps and troubleshooting: [INSTALL.md](INSTALL.md).
-
-Requires Python 3.10+, git, and a Claude Code version with hooks and subagents. CI runs the unit tests and a full install, re-install, check and uninstall on Linux, macOS and Windows. The block message suggests `trash-put`, which comes from `trash-cli`. The instruction file is not installed for you, because it is yours to write: start from [`templates/CLAUDE.md`](templates/CLAUDE.md).
-
-## If you cannot install it whole
-
-Company-managed settings, a different agent tool, hooks of your own that clash, or you only want one piece: the ideas still transfer. [docs/ADAPT.md](docs/ADAPT.md) explains the thinking step by step and gives a route for each situation.
-
-| Your situation | What to do |
-|---|---|
-| You may not change your user settings | Install into one project only: `CLAUDE_CONFIG_DIR=./.claude python3 install.py` |
-| You want one guard, not all three | Copy one file from `hooks/` and add one entry to your settings ([snippets](INSTALL.md#manual-install)) |
-| You use another agent tool | The checks are plain Python functions and the subagents are plain Markdown; [port them](docs/ADAPT.md#4-porting-to-another-agent-tool) |
-| Your tool has no hooks at all | Use the rules and the reviewer prompt as text; weaker, and the guide says how much |
-| You want to build your own guards | Follow the [five-step recipe](docs/ADAPT.md#5-build-your-own-guard-in-five-steps) this repo was built with |
-
-## Configure
-
-| Env var | Default | Meaning |
-|---|---|---|
-| `REPEAT_GUARD_WARN` / `REPEAT_GUARD_BLOCK` | 3 / 5 | identical-call thresholds |
-| `REPEAT_GUARD_IGNORE` | `Read,Grep,Glob,LS,TodoWrite` | tools never counted as repeats |
-| `REVIEW_GATE_PATTERN` | `\.(html\|py\|sql\|ipynb)$` | which files count as deliverables |
-| `REVIEW_GATE_AGENT` | `reviewer` | subagent name that clears the gate |
-| `REVIEW_GATE_MAX_BLOCKS` | 3 | blocks per set of pending files before failing open |
-
-State files live in `~/.cache/agent-guardrails/` (a few bytes per session); clear them any time.
-
-## Scope: a seatbelt, not a sandbox
-
-The hooks catch the *accidental* destructive commands agents really produce (wrappers like `sudo -u`, `bash -lc`, `eval`, `xargs`, `find -delete`, force-push, `git checkout -- file`). They are **not a security boundary**: a deliberate `python -c "shutil.rmtree(...)"` or an encoded command will get through. Quoted text is treated conservatively (`echo "a; rm b"` is blocked). Plain `git stash` is allowed because it is recoverable; only `stash drop` and `stash clear` are blocked. For heavier protection see [dcg](https://github.com/Dicklesworthstone/destructive_command_guard) or [cc-safety-net](https://github.com/kenryu42/cc-safety-net); this repo stays small enough to read in ten minutes.
-
-## Test
-
-```bash
-pip install pytest && pytest -q tests
-```
-
-## Roadmap
-
-- [ ] Labelled evaluation set from real agent transcripts: catch rate and false-block rate per hook
-- [ ] Port the promise-ledger and status-line stop hooks (rules 11 and 12 in the playbook)
-- [ ] Verdict ledger writer, so `evidence/compute.py` works out of the box
-- [ ] Adapters for other agent CLIs
-
-Issues and pull requests are welcome, especially bypasses of the delete guard: each one becomes a test.
-
-MIT License.
+Tests run on Linux, macOS and Windows: `pip install pytest && pytest -q tests`. Found a way past a guard, or a false alarm? Open an issue; each one becomes a test. MIT License.
 
 ---
 
@@ -183,134 +173,127 @@ MIT License.
 
 [English version above](#agent-guardrails)
 
-**一套細小、有測試嘅框架，令 AI 編程助手喺日常工作入面信得過：3 個自動攔截器（hook）、一個審查循環，加 14 條工作守則。**
+**AI 編程助手每犯一次錯，就將佢變成一個佢冇得唔記得嘅檢查。一條指令裝好，每星期十分鐘保養。**
 
-呢套嘢嚟自幾個月日夜運行 Claude Code 助手嘅經驗。喺嗰個環境入面，助手準備交出嘅 713 份成果，有 **72%** 第一次審就被獨立審查員指出最少一個問題；以全部 713 份計，有 22% 直接被拒（[證據同限制](docs/EVIDENCE.md)）。
+「harness」即係模型以外嘅所有嘢：檢查、幫手同習慣，決定你信唔信得過佢做真嘢。呢套由一個 2026 年 8 月起日日運行嘅私人 Claude Code 環境抽出嚟，只留低陌生人抄得走嘅部分：
 
-## 一個指令裝好
+- 六個**自動檢查**（hook）：助手跑指令之前、你打字嗰刻、佢想收工嗰刻，自動行嘅細程式
+- 兩個**子助手**（subagent）：一個負責審查，一個負責搵現成方案
+- 兩份**做法說明**（skill）：一份教佢將錯處變成檢查，一份用嚟做每週檢討
+- 一個保養工具 `harness.py`
+
+全部係純 Python，唔使裝其他嘢。檢查程式合共約 650 行，用之前可以成份讀完。
+
+### 五分鐘試晒
 
 ```bash
+# 1. 安裝。會先備份你嘅設定，重複跑唔會重複裝。
 curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh | bash
+cd ~/.claude/agent-guardrails
+
+# 2. 睇住每個檢查擋低一個壞例子、放行一個好例子。
+python3 harness.py check
+
+# 3. 保護一樣絕對唔准掂嘅嘢。
+python3 harness.py add-rule --id no-prod-restart \
+  --pattern '(restart|stop)\s+prod-' --say 'Production is off limits. Report the problem instead.' \
+  --incident 'an agent restarted production to clear a warning' \
+  --must-block './ctl restart prod-db' --must-allow './ctl status prod-db'
+
+# 4. 問佢呢句指令會唔會被擋。唔會真係執行。
+python3 harness.py try './ctl  stop prod-web'
 ```
 
-佢會將呢個 repo 下載去你 Claude Code 設定資料夾隔籬，登記 3 個攔截器，抄 2 個子助手過去，最後即場示範一次攔截畀你睇。改 `settings.json` 之前會先備份；跑兩次都唔會重複；`--uninstall` 可以成套拆走。[其他安裝方法](#安裝三條路) · [冇辦法成套搬？](#如果冇辦法成套搬過去)
+重開 Claude Code 就生效。想拆走就跑 `python3 install.py --uninstall`，佢會列出留低咗邊幾個檔案畀你自己處理。鍾意用外掛嘅話：`claude plugin marketplace add career6174/agent-guardrails && claude plugin install agent-guardrails@agent-guardrails`
 
-## 1. 遇到乜問題
+## 1. 有咩痛點
 
-AI 助手可以自己改檔、跑指令，做嘢好快，但下面幾種錯會重複出現。
+每一行都喺作者自己部機發生過。
 
-| 助手做咗乜 | 代價 |
-|---|---|
-| 永久刪檔，或者喺錯嘅地方跑 `git stash`／`reset --hard` | 一次 stash 掃走咗 6,033 個未儲存嘅檔案，其他工作一齊中招 |
-| 同一個失敗嘅動作不停重試 | 錢同時間不停燒，真正嘅錯誤訊息被洗走 |
-| 冇打開成果睇過，就憑自己嘅總結話「做完」 | 報告入面有冇人核過嘅數字；工作顯示「成功」但其實乜都冇做 |
-| 見到「零結果／冇變化」就信 | 一個過濾器靜靜剔走咗 499 筆入面嘅 353 筆，冇人發現 |
-| 應承「星期四我會檢查」，但到時冇人記得 | 跟進事項無聲無息消失 |
-
-叫 AI「小心啲」解決唔到。提示只係建議，長工作做到一半就會被拋低。
-
-## 2. 我哋嘅解決方法
-
-上面每一種錯，我哋都順序問三條問題。
-
-1. **程式驗唔驗得到？** 驗得到就唔好靠模型記住。喺助手落手嗰一下放一個檢查（用工具之前，或者講「做完」嗰一刻）。
-2. **程式驗唔到，第二個助手驗唔驗得到？** 畀佢睇成果本身，唔係作者點形容個成果，再要佢逐項攞證據。
-3. **個檢查自己錯咗點算？** 佢要識讓路。困住用家嘅攔截器，衰過冇攔截器。
-
-所以：喺助手「落手」嘅位置放死規則，再搵第二個助手喺人見到成果之前核對一次。
-
-| 層 | 做乜 | 檔案 |
+| | 出咩事 | 代價 |
 |---|---|---|
-| **攔住危險動作** | 擋永久刪除同改寫歷史；擋住一模一樣嘅重試 | `hooks/safe_delete_guard.py`、`hooks/repeat_guard.py` |
-| **攔住「做完」兩個字** | 成果未經審查，助手收唔到工；審完再改，要再審 | `hooks/review_gate.py` |
-| **獨立審查** | 另一個助手逐項核對：每個講法都要有證據（檔案第幾行、指令、畫面） | `agents/reviewer.md` |
-| **先搵現成方案** | 開工前先查有冇人做過 | `agents/scout.md` |
-| **工作守則** | 14 條，每條寫明點解要有、點樣強制執行 | `docs/PLAYBOOK.md` |
-| **指令檔同記憶佈局** | 一份短嘅常駐規則，加分層記憶 | `templates/CLAUDE.md`、`templates/memory/` |
+| 1 | **整爛你嘅嘢。** 永久刪檔，或者用 git 指令拎走未儲存嘅改動 | 幾個對話共用一個資料夾，一次 `git stash` 就掃走 6,033 個未儲存嘅檔案 |
+| 2 | **未睇過就話「做完」。** 總結好有信心，成果冇人打開過 | 2,240 份成果第一次俾獨立審查員睇，70% 有嘢要改 |
+| 3 | **應承咗就唔記得。** 「星期四我會睇」，但嗰個對話星期四已經唔存在 | 226 次承諾入面，116 次冇喺任何地方記低 |
+| 4 | **你糾正過，佢再犯。** 你嘅糾正只留喺嗰一次對話 | 變成你做個系統嘅記憶 |
+| 5 | **掂咗唔應該掂嘅嘢。** | 試過有助手見到正式服務出錯，只係寫低做待辦，服務多停咗兩個鐘 |
+| 6 | **規則自己都會變壞。** 每次出事加一條，冇人刪 | 四個月由 1 個檢查加到 66 個。審核過 54 個組件，29 個冇留低紀錄，睇唔到仲有冇用 |
 
-## 3. 點解呢個設計好
+喺指示檔寫「請小心」解決唔到。提示只係建議，長工作做到一半就會被其他嘢蓋過。
 
-- **模型唔會「唔記得」。** 攔截器喺模型外面運行，第 1 次同第 500 次表現一樣。
-- **做嘅人同核嘅人分開。** 審查員攞到嘅係成果本身，唔係作者嘅結論。銀行同保險公司批款、核保用嘅「一人做、一人核」，搬嚟用喺 AI 身上。
-- **壞咗都唔會困住人。** 攔截器自己出錯會放行；同一批檔案擋夠 3 次就放手。兩樣都有測試。
-- **細到可以成份讀完。** 3 個攔截器、純 Python、零依賴、少過 300 行。
-- **量度得到。** 每個判決、每次攔截都可以記錄，「有冇用」可以用數字答。
+## 2. 逐個點樣解決
 
-## 4. 點樣證明有用
+得一個諗法：**喺助手落手嗰一刻放一個細程式，程式判斷唔到嘅，就交第二個助手判。**
 
-同一個環境，2026-10-24 至 2026-11-22（30 日、136 次工作）。呢啲數字嚟自原本規模更大嘅私人環境；呢個 repo 嘅 3 個攔截器係佢核心部分嘅重寫版，本身未產生過呢啲數字。
-
-![713 份成果第一次審查結果](docs/review-outcomes.svg)
-
-| 項目 | 數字 |
-|---|---|
-| 經獨立審查嘅成果 | **713 份** |
-| 第一次審就被指出問題 | **512 份（71.8%）** |
-| 第一次審直接被拒 | 158 份（22.2%） |
-| 第一次審就完全通過 | 21 份（2.9%） |
-| 第一次審未完成 | 180 份（25.2%） |
-| 因為未經審查而被攔住嘅「做完」（由 2026-11-05 起計） | 357 次 |
-| 冇記低跟進而被打回頭嘅承諾（由 2026-11-15 起計） | 86 次入面 55 次 |
-
-呢個 repo 出街前都用同一個循環審過，一共四輪。
-
-| 審查輪次 | 搵到乜 | 測試數 |
+| 痛點 | 點樣攔 | 檔案 |
 |---|---|---|
-| 1 | 刪檔攔截漏咗 6 種寫法 | 9 → 35 |
-| 2 | 再漏幾類，例如 `sudo -u`、`bash -lc` | 35 → 50 |
-| 3 | 正常「改完再測」會被誤擋 | 50 → 52 |
-| 4 | 通過 | 52 |
-| 5（最終審批） | `for … do`、`if … then`、`timeout` 呢類寫法入面嘅刪檔漏擋 | 53 → 62 |
+| 1. 整爛嘢 | 指令執行之前先檢查。永久刪除、`reset --hard`、強制推送一律唔准，同時話畀佢知安全做法。單純 `git stash` 還原得到，所以預設放行；幾個對話共用資料夾，就加呢條[現成規則](examples/guardrail-rules.json) | [`safe_delete_guard.py`](hooks/safe_delete_guard.py) |
+| 2. 未睇就話做完 | 成果未經審查，助手收唔到工。審查員係另一個助手，每句說話都要攞證據 | [`review_gate.py`](hooks/review_gate.py)、[`reviewer.md`](agents/reviewer.md) |
+| 3. 空頭承諾 | 講「遲啲做」會被打回頭一次，叫佢喺 `TODO.md` 寫一行：<br>`- [ ] WAIT <乜事> \| condition: <點樣核> \| review-by: 2027-01-15 \| then: <到時做乜>` | [`promise_gate.py`](hooks/promise_gate.py) |
+| 4. 重複犯錯 | 你嘅糾正會記喺自己部機。第二次出現，就叫助手整一個檢查，唔好淨係道歉 | [`correction_log.py`](hooks/correction_log.py)、[`encode-the-fix`](skills/encode-the-fix/SKILL.md) |
+| 5. 禁區 | 你自己嘅規則，用資料寫，唔使寫程式：一個字眼、一個原因、一個應該擋嘅例子、一個應該放行嘅例子 | [`rule_guard.py`](hooks/rule_guard.py) |
+| 6. 規則變壞 | 每星期一份報告：加乜、追乜、刪乜 | [`harness.py`](harness.py) |
 
-第 1 輪開始時測試係全部通過嘅。作者寫嘅測試，只會測到作者諗到嘅情況。
+另外附送：[`repeat_guard.py`](hooks/repeat_guard.py)（同一個動作連續第五次就擋）同 [`scout.md`](agents/scout.md)（開工前先搵有冇現成方案）。
 
-**引用數字前請先睇限制：** 「被指出問題」係審查員嘅意見，唔等於證實有錯（誤報率未量度）；冇對照組；審查員本身都係 AI；只有一個用家、一個月。計法同限制見 [docs/EVIDENCE.md](docs/EVIDENCE.md)。
+三個設計決定：檢查喺**模型外面**運行，第五百次同第一次一樣咁嚴；**做嘅同核嘅分開**，同銀行批款一人做一人核係同一道理；每個檢查**自己壞咗會讓路**，出錯就放行；收工前嗰兩個檢查亦唔會困住你，審查閘擋夠三次放手，承諾閘只問一次。
 
-## 範圍：係安全帶，唔係保險箱
+### 有冇用？
 
-呢啲攔截器擋嘅係 AI 助手「唔小心」打出嚟嘅危險指令，唔係安全邊界；有人刻意繞過係擋唔到嘅。
+數字待補。
 
-## 安裝：三條路
+## 3. 長期點樣保養
 
-三揀**一**，裝到嘅嘢一樣。
+大部分公開嘅設定去到第 2 節就完。下面呢部分係花最多時間先學識嘅。
 
-| 路 | 指令 | 啱邊種人 |
+![四個月由 1 個檢查加到 66 個](docs/growth.svg)
+
+（上圖：作者部機登記嘅自動檢查數目，8 月 1 個，12 月 18 日最高 66 個。）
+
+一套規則淨係會愈來愈多，因為加一條好似好安全，刪一條好似好冒險。所以呢度每條規則一出世就帶住將來刪佢要用嘅資料：**點解要有、一個證明佢識擋嘅例子、擋過幾多次。**
+
+| 幾時 | 做乜 | 捉到乜 |
 |---|---|---|
-| **A. 終端機**（macOS、Linux、WSL、Git Bash） | `curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh \| bash` | 想一分鐘內用得 |
-| **B. 叫你個助手裝** | 喺 Claude Code 貼：`Install agent-guardrails for me. Follow https://raw.githubusercontent.com/career6174/agent-guardrails/main/INSTALL.md and show me each command before you run it.` | 想睇住助手做，或者部機設定比較特別 |
-| **C. Claude Code 外掛** | `claude plugin marketplace add career6174/agent-guardrails && claude plugin install agent-guardrails@agent-guardrails` | 樣樣都用外掛管；更新同移除都經 `/plugin` |
+| 出事之後 | 同助手講「encode the fix」，或者跑 `harness.py add-rule` | 下個月同一個錯。過唔到自己例子嘅規則會被拒收 |
+| 每星期，十分鐘 | 講「harness review」，或者跑 `harness.py weekly ~/projects` | 你糾正過兩次嘅事、到期嘅承諾、從來冇擋過嘢嘅規則、`CLAUDE.md` 入面指去已經唔存在嘅檔案、太長嘅指示檔 |
+| 更新之後，或者覺得太靜 | `harness.py check` | 靜靜壞咗嘅檢查。每個都用一個壞例子同一個好例子試一次 |
+| 信一條新規則之前 | `evals/replay.py` | 誤報：將你過去 14 日嘅指令重放一次 |
 
-Windows 命令提示字元（PowerShell 版見 [INSTALL.md](INSTALL.md#other-routes)）：`git clone https://github.com/career6174/agent-guardrails "%USERPROFILE%\.claude\agent-guardrails" && python "%USERPROFILE%\.claude\agent-guardrails\install.py"`
+每週報告最尾一段就係今個星期要做嘅嘢，例如：
 
-A 同 B 兩條路會改你部機以下四樣嘢。
-
-| 步驟 | 做乜 | 安全措施 |
-|---|---|---|
-| 下載 | 將 repo 放去 `~/.claude/agent-guardrails` | 唔會再下載其他嘢，零依賴 |
-| 攔截器 | 喺 `~/.claude/settings.json` 加 3 項 | 先備份舊檔；你原有嘅攔截器同設定唔郁；個檔格式有錯就停手唔寫 |
-| 子助手 | 抄 `reviewer.md`、`scout.md` 去 `~/.claude/agents/` | 你已經有同名檔就保留你嗰個；拆走時只刪安裝程式自己建立嘅檔 |
-| 證明 | 餵一個假嘅危險指令畀刪檔攔截，你會見到佢被擋 | 唔會真係刪任何嘢 |
-
-```bash
-python3 ~/.claude/agent-guardrails/install.py --dry-run     # 預覽，乜都唔寫
-python3 ~/.claude/agent-guardrails/install.py --doctor      # 檢查裝成點
-python3 ~/.claude/agent-guardrails/install.py --uninstall   # 拆走裝過嘅嘢
+```
+## Do this week
+1. Encode a repeated correction as a check: 'I told you, never put raw order ids in the customer email'
+2. Do it, re-date it, or strike it: TODO.md:1  due 2026-12-20: check the export
+3. Keep or delete rule no-old-api (never fired in 112 days)
+4. Fix or remove a dead path in CLAUDE.md: ./docs/pricing.md
 ```
 
-裝完重開 Claude Code。詳細步驟、人手安裝同常見問題見 [INSTALL.md](INSTALL.md)（英文）。
+刪規則有三個原則。
 
-需要 Python 3.10 或以上同 git，另外 Claude Code 要支援攔截器同子助手。自動測試會喺 Linux、macOS、Windows 三個系統各跑一次單元測試，再實際裝一次、重裝、自檢同拆走。指示檔唔會幫你裝，因為嗰份應該由你自己寫：由 [`templates/CLAUDE.md`](templates/CLAUDE.md) 開始改。
+1. **冇紀錄，就唔應該有呢條規則。** 講唔出上次幾時擋過嘢，就冇辦法決定留唔留。
+2. **由上而下揀。** 最好令個錯根本做唔出；唔得就用程式捉；再唔得就寫測試；最後先寫一句文字。
+3. **一句文字變咗做檢查，就刪走嗰句。** 指示檔每一行，每次對話都要俾錢。
 
-## 如果冇辦法成套搬過去
+## 按你肯付嘅時間抄
 
-可能公司統一管設定，可能你用緊第二款 AI 助手，可能你自己嘅攔截器會撞，又或者你只想要其中一件。無論邊種，個諗法照樣搬得走。[docs/ADAPT.zh-Hant.md](docs/ADAPT.zh-Hant.md) 一步一步講成個思路，每種情況都有一條路。
+| 你有幾多時間 | 做乜 | 得到乜 |
+|---|---|---|
+| **1 分鐘** | 上面第 1 步，然後重開 Claude Code | 痛點 1 至 4，用預設值 |
+| **10 分鐘** | 上面第 2 至 4 步。抄 [`templates/CLAUDE.md`](templates/CLAUDE.md)，填好括號 | 痛點 5，加一頁「規則相撞時邊條行先」 |
+| **每星期 10 分鐘** | 逢星期五講「harness review」 | 痛點 6。大部分價值喺呢度累積 |
+| **一個下晝** | 讀 [15 條工作守則](docs/PLAYBOOK.md)（英文），整好[分層記憶](templates/memory/README.md) | 檢查背後嘅做事方法 |
+| **唔准裝任何嘢** | 將審查員同守則當文字貼：[docs/ADAPT.zh-Hant.md](docs/ADAPT.zh-Hant.md) | 有諗法，冇強制。其他 AI 助手都係睇呢份 |
 
-| 你嘅情況 | 點做 |
-|---|---|
-| 唔可以改個人設定 | 只裝落一個專案：`CLAUDE_CONFIG_DIR=./.claude python3 install.py` |
-| 只想要一個攔截器 | 喺 `hooks/` 抄一個檔，設定加一項（[範例](INSTALL.md#manual-install)） |
-| 用第二款 AI 助手 | 檢查係純 Python 函數、子助手係純 Markdown：[照住搬](docs/ADAPT.zh-Hant.md#4-搬去第二款-ai-助手) |
-| 個工具完全冇攔截功能 | 將守則同審查員提示當文字用；效果弱啲，文檔有講弱幾多 |
-| 想自己整攔截器 | 跟呢個 repo 用嘅[五步做法](docs/ADAPT.zh-Hant.md#5-五步整你自己嘅攔截器) |
+其他設定同 Windows 裝法見 [INSTALL.md](INSTALL.md)（英文）。
+
+## 限制
+
+- 係安全帶，唔係保險箱。擋到意外，擋唔到刻意繞過。規則係對字眼，所以 `grep "terraform destroy" notes.md` 都會撞中禁止 `terraform destroy` 嘅規則；用 `--must-allow` 寫明乜嘢應該放行。想要更全面嘅危險指令名單，用 [dcg](https://github.com/Dicklesworthstone/destructive_command_guard) 或者 cc-safety-net。
+- 用資料寫規則唔係首創，[hookify](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/hookify) 同 [cc-safety-net](https://github.com/kenryu42/cc-safety-net) 都有。呢度多咗嘅係成個生命週期：事故、證明、計數、刪除。量度自己嘅組件、輸咗就刪呢個習慣，學自 [gstack](https://github.com/garrytan/gstack/blob/main/docs/cut-skills.md)。
+- 審查員本身都係 AI。佢指出嘅係值得睇嘅地方，唔等於證實有錯。
+- 只有一個用家，只喺 Claude Code 試過。需要 Python 3.10 或以上。
+
+測試會喺 Linux、macOS、Windows 自動跑：`pip install pytest && pytest -q tests`。搵到繞過方法或者誤擋，歡迎開 issue，每一個都會變成一條測試。
 
 MIT License。

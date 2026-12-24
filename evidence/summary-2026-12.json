@@ -1,0 +1,23 @@
+{
+  "verdicts": 4917,
+  "deliverables": 2240,
+  "first_verdict": {
+    "conditional": 1299,
+    "reject": 264,
+    "incomplete": 415,
+    "pass": 262
+  },
+  "last_verdict": {
+    "conditional": 1341,
+    "pass": 468,
+    "incomplete": 270,
+    "reject": 161
+  },
+  "flagged_on_first_review": 1563,
+  "flagged_on_first_review_pct": 69.8,
+  "clean_on_first_review": 262,
+  "first_rejected": 264,
+  "first_rejected_no_longer_rejected": 147,
+  "review_rounds_median": 1,
+  "review_rounds_mean": 2.2
+}

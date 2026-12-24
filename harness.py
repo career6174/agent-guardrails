@@ -4,6 +4,7 @@
     python3 harness.py check                 fire every guard with a bad and a good example
     python3 harness.py weekly [folder ...]   ten-minute review: what to add, remove or chase
     python3 harness.py add-rule ...          turn an incident into a guard, without writing code
+    python3 harness.py try '<command>'       would this command be stopped? (it is not run)
     python3 harness.py rules                 list your rules with age and hit count
 
 Why this exists: a harness decays. Hooks fail quietly, rules outlive their reason, instruction
@@ -156,7 +157,7 @@ def promises(files: list[Path], today: dt.date) -> tuple[list[str], int]:
             except ValueError:
                 when = None
             if when is None:
-                due.append(f"{file}:{number}  no valid review-by date: {what}")
+                due.append(f"{file}:{number}  has no date, write it as \"review-by: {today + dt.timedelta(days=7)}\": {what}")
             elif when <= today:
                 due.append(f"{file}:{number}  due {when}: {what}")
             else:
@@ -173,7 +174,9 @@ def tokens(text: str) -> int:
 def dead_paths(text: str, base: Path) -> list[str]:
     """File paths named in an instruction file that no longer exist."""
     out = []
-    for raw in re.findall(r"`((?:~|\.{1,2})?/[^`\s<>*{}$]+\.[A-Za-z]{1,5})`", text):
+    named = re.findall(r"`((?:~|\.{1,2})?/[^`\s<>*{}$]+\.[A-Za-z]{1,5})`", text)
+    linked = re.findall(r"\]\((?!\w+:|#)([^)\s#<>]+)", text)
+    for raw in named + linked:
         target = Path(raw).expanduser()
         if not (target if target.is_absolute() else base / target).exists():
             out.append(raw)
@@ -301,7 +304,22 @@ def add_rule(args: argparse.Namespace) -> int:
     tmp.write_text(json.dumps({"rules": rules + [rule]}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     print(f"Added {args.id} to {path}. Tested on {len(args.must_block)} bad and {len(args.must_allow)} good example(s). "
-          "Active from the next tool call.")
+          "Active from the next tool call. See how it treats a variation: harness.py try '<command>'")
+    return 0
+
+
+def try_command(args: argparse.Namespace) -> int:
+    import safe_delete_guard  # here, so that a broken guard cannot stop `check` from reporting it
+    reason = safe_delete_guard.check(args.line)
+    if reason:
+        print(f"BLOCKED by safe_delete_guard: {reason}")
+        return 2
+    rules = rule_guard.load_rules(rule_guard.rules_path())
+    rule = rule_guard.first_match(rules, "Bash", {"command": args.line})
+    if rule:
+        print(f"{'WARNING' if rule.get('action') == 'warn' else 'BLOCKED'} by rule {rule['id']}: {rule['say']}")
+        return 0 if rule.get("action") == "warn" else 2
+    print("allowed")
     return 0
 
 
@@ -335,6 +353,9 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("--tool", default="Bash", help="tool name, or a regular expression such as Write|Edit")
     add.add_argument("--warn", action="store_true", help="tell the agent instead of stopping it")
     add.set_defaults(run=add_rule)
+    one = sub.add_parser("try", help="would this command be stopped? (it is not run)")
+    one.add_argument("line", metavar="command", help="the whole command, in quotes")
+    one.set_defaults(run=try_command)
     sub.add_parser("rules", help="list your rules with age and hit count").set_defaults(run=list_rules)
     args = parser.parse_args(argv)
     return args.run(args)

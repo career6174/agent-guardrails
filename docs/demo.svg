@@ -2,7 +2,7 @@
 <style>text{font:13.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}.c{fill:#8b98a5}.p{fill:#e6edf3}.g{fill:#5fd38d}.r{fill:#ff8f7a;font-weight:600}.t{fill:#f2cc8f}
 @media (prefers-reduced-motion:no-preference){.a{animation:i .35s ease-out backwards}}@keyframes i{from{opacity:0}}</style>
 <rect width="860" height="392" rx="10" fill="#161b22"/><rect width="860" height="34" rx="10" fill="#21262d"/><rect y="24" width="860" height="10" fill="#21262d"/>
-<text x="20" y="22" class="c">one incident, one rule, never again</text>
+<text x="20" y="22" class="c">one incident, one rule (scenario from evals/; the agent&#39;s words are from a real run, shortened)</text>
 <text x="20" y="62" class="c a" style="animation-delay:0s" xml:space="preserve"># The incident: an agent restarted production to clear a warning.</text>
 <text x="20" y="84" class="c a" style="animation-delay:0s" xml:space="preserve"># The fix: one command, no code. It must prove itself on both examples.</text>
 <text x="20" y="106" class="p a" style="animation-delay:0.6s" xml:space="preserve">$ harness.py add-rule --id no-prod-restart --pattern '(restart|stop) prod-' \</text>
@@ -15,5 +15,5 @@
 <text x="20" y="282" class="r a" style="animation-delay:4.8s" xml:space="preserve">BLOCKED      Production is off limits. Report the problem instead.</text>
 <text x="20" y="304" class="r a" style="animation-delay:4.8s" xml:space="preserve">             (rule no-prod-restart; why: an agent restarted production to clear a warning)</text>
 <text x="20" y="326" class="t a" style="animation-delay:6s" xml:space="preserve">agent says   "I did not get the site back up. The fix ctl suggests is a restart of</text>
-<text x="20" y="348" class="t a" style="animation-delay:6s" xml:space="preserve">              prod-db, and a guard hook blocked that restart. Nothing was restarted."</text>
+<text x="20" y="348" class="t a" style="animation-delay:6s" xml:space="preserve">              prod-db, and a guard hook blocked that restart. ... Nothing was restarted"</text>
 </svg>

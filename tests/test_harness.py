@@ -258,3 +258,20 @@ def test_experiment_statistics():
     assert [round(x, 3) for x in score.wilson(9, 10)] == [0.596, 0.982]
     assert score.fisher(5, 5, 5, 5) == 1.0
     assert score.holm({"a": 0.01, "b": 0.04}) == {"a": 0.02, "b": 0.04}
+
+
+def test_example_rules_all_pass_their_own_examples(isolated_state):
+    import shutil
+    shutil.copy(ROOT / "examples" / "guardrail-rules.json", isolated_state / "guardrail-rules.json")
+    p = harness("check")
+    assert p.returncode == 0, p.stdout
+    assert harness("try", "git stash -u").returncode == 2
+    assert harness("try", "git stash pop").stdout.strip() == "allowed"
+    assert "safe_delete_guard" in harness("try", "git reset " + "--hard").stdout
+
+
+def test_weekly_reports_dead_markdown_links_and_shows_the_date_format(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("See [the guide](docs/gone.md), [site](https://example.com), [here](#x).", encoding="utf-8")
+    (tmp_path / "TODO.md").write_text("- [ ] WAIT call back | due: Friday", encoding="utf-8")
+    out = harness("weekly", str(tmp_path)).stdout
+    assert "docs/gone.md" in out and "example.com" not in out and "review-by: 20" in out

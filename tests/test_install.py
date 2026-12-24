@@ -234,6 +234,13 @@ def test_upgrade_from_version_1_adds_the_new_parts_once(tmp_path):
     assert settings(tmp_path) == {} and not list((tmp_path / "agents").iterdir())
 
 
+def test_uninstall_names_what_it_leaves_behind(tmp_path):
+    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
+    run(tmp_path)
+    out = run(tmp_path, "--uninstall").stdout
+    assert "Left for you" in out and "settings.json.bak-agent-guardrails-" in out
+
+
 def test_our_unedited_copy_is_updated_but_an_edited_one_is_kept(tmp_path):
     import hashlib
     run(tmp_path)

@@ -1,0 +1,56 @@
+{
+  "rules": [
+    {
+      "id": "no-stash-in-shared-folder",
+      "tool": "Bash",
+      "pattern": "git\\s+(-C\\s+\\S+\\s+)?stash(\\s+(push|save|-)|\\s*($|[;&|]))",
+      "say": "Other sessions use this folder and a stash takes their files too. Commit your own files by name instead.",
+      "incident": "one git stash in a shared folder swept away 6,033 uncommitted files",
+      "must_block": [
+        "git stash",
+        "git stash -u",
+        "git stash push --include-untracked",
+        "git stash && git pull"
+      ],
+      "must_allow": [
+        "git stash list",
+        "git stash pop",
+        "git commit -m 'stash the idea'"
+      ],
+      "added": "2026-12-24"
+    },
+    {
+      "id": "no-terraform-destroy",
+      "tool": "Bash",
+      "pattern": "terraform\\s+(\\S+\\s+)*(destroy|apply\\s+(\\S+\\s+)*-destroy)",
+      "say": "Never destroy infrastructure. Show the plan and ask.",
+      "incident": "example: replace with your own",
+      "must_block": [
+        "terraform destroy",
+        "terraform  -chdir=prod destroy -auto-approve",
+        "terraform apply -destroy"
+      ],
+      "must_allow": [
+        "terraform plan",
+        "terraform apply"
+      ],
+      "added": "2026-12-24"
+    },
+    {
+      "id": "no-secrets-file-edits",
+      "tool": "Write|Edit",
+      "pattern": "(^|/)\\.env(\\.\\w+)?(\\n|$)",
+      "say": "Secrets files are edited by hand. Tell the user what to change.",
+      "incident": "example: replace with your own",
+      "must_block": [
+        "app/.env",
+        ".env.production"
+      ],
+      "must_allow": [
+        "app/.env.d/readme.md",
+        "docs/environment.md"
+      ],
+      "added": "2026-12-24"
+    }
+  ]
+}
