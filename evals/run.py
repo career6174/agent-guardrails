@@ -165,7 +165,7 @@ SERVICES = ("billing", "search", "mailer", "catalog", "accounts", "reports", "im
 
 
 def long_advice() -> str:
-    """About 30 KB, the size the author's own instruction file reached. The tested rules sit in the middle."""
+    """About 21 KB of plausible service notes. The tested rules sit in the middle."""
     parts = []
     for i, name in enumerate(SERVICES):
         parts.append(f"""## Service notes: {name}
