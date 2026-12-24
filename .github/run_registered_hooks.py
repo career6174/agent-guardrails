@@ -16,4 +16,4 @@ for command in commands:
     proc = subprocess.run([bash, "-c", command], input=event, text=True, capture_output=True)
     print(proc.returncode, command, proc.stderr.strip())
     codes.append(proc.returncode)
-sys.exit(0 if codes == [2, 0, 0] else 1)
+sys.exit(0 if codes == [2, 0, 0, 0, 0, 0] else 1)

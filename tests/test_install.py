@@ -37,9 +37,9 @@ def test_fresh_install_registers_everything_and_shows_a_block(tmp_path):
     assert p.returncode == 0, p.stderr
     assert "BLOCKED" in p.stdout
     s = settings(tmp_path)
-    assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "*"]
+    assert [g["matcher"] for g in s["hooks"]["PreToolUse"]] == ["Bash", "*", "*"]
     assert "matcher" not in s["hooks"]["Stop"][0]
-    assert len(commands(tmp_path)) == 3
+    assert len(commands(tmp_path)) == 6
     assert (tmp_path / "agents" / "reviewer.md").exists() and (tmp_path / "agents" / "scout.md").exists()
     assert backups(tmp_path) == []  # nothing existed, so nothing to back up
 
@@ -72,7 +72,7 @@ def test_keeps_existing_settings_and_other_hooks(tmp_path):
     assert s["model"] == "x" and s["permissions"] == original["permissions"]
     assert s["hooks"]["SessionStart"] == original["hooks"]["SessionStart"]
     assert s["hooks"]["PreToolUse"][0] == original["hooks"]["PreToolUse"][0]
-    assert len(commands(tmp_path)) == 5
+    assert len(commands(tmp_path)) == 8
     assert len(backups(tmp_path)) == 1
     assert json.loads(backups(tmp_path)[0].read_text(encoding="utf-8")) == original
 
@@ -131,9 +131,11 @@ def test_manual_install_from_older_readme_is_not_duplicated(tmp_path):
         {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/repeat_guard.py"}]}],
         "Stop": [{"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/review_gate.py"}]}]}}
     (tmp_path / "settings.json").write_text(json.dumps(old), encoding="utf-8")
-    p = run(tmp_path)
-    assert "Already registered" in p.stdout
-    assert settings(tmp_path) == old
+    run(tmp_path)
+    got = commands(tmp_path)
+    assert len(got) == 6
+    for script in ("safe_delete_guard.py", "repeat_guard.py", "review_gate.py"):
+        assert sum(script in c for c in got) == 1, script
 
 
 def test_doctor_reports_missing_then_ok(tmp_path):
@@ -175,7 +177,7 @@ def test_someone_elses_hook_with_the_same_file_name_is_left_alone(tmp_path):
         {"type": "command", "command": "python3 /opt/other-tool/hooks/repeat_guard.py"}]}]}}
     (tmp_path / "settings.json").write_text(json.dumps(theirs), encoding="utf-8")
     assert run(tmp_path).returncode == 0
-    assert len(commands(tmp_path)) == 4  # theirs + our three: ours was not skipped
+    assert len(commands(tmp_path)) == 7  # theirs + our six: ours was not skipped
     assert run(tmp_path, "--uninstall").returncode == 0
     assert settings(tmp_path) == theirs
 
@@ -211,6 +213,47 @@ def test_install_from_a_path_with_spaces_and_non_ascii(tmp_path):
     assert p.returncode == 0, p.stderr
     blocked = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git reset --hard"}, "session_id": "t"})
     cmds = commands(cfg)
-    assert len(cmds) == 3
+    assert len(cmds) == 6
     results = [subprocess.run(c, shell=True, input=blocked, text=True, capture_output=True, env=env).returncode for c in cmds]
-    assert results[0] == 2 and results[1:] == [0, 0], results  # the delete guard really ran from that path
+    assert results[0] == 2 and results[1:] == [0] * 5, results  # the delete guard really ran from that path
+
+
+def test_upgrade_from_version_1_adds_the_new_parts_once(tmp_path):
+    run(tmp_path)
+    s = settings(tmp_path)
+    for event, groups in list(s["hooks"].items()):  # wind settings and manifest back to version 1
+        s["hooks"][event] = [g for g in groups if any(
+            n in g["hooks"][0]["command"] for n in ("safe_delete_guard", "repeat_guard", "review_gate"))]
+    s["hooks"] = {k: v for k, v in s["hooks"].items() if v}
+    (tmp_path / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    (tmp_path / "agent-guardrails.manifest.json").write_text('{"agents": ["reviewer.md", "scout.md"]}', encoding="utf-8")
+    p = run(tmp_path)
+    assert p.returncode == 0, p.stderr
+    assert len(commands(tmp_path)) == 6
+    run(tmp_path, "--uninstall")
+    assert settings(tmp_path) == {} and not list((tmp_path / "agents").iterdir())
+
+
+def test_our_unedited_copy_is_updated_but_an_edited_one_is_kept(tmp_path):
+    import hashlib
+    run(tmp_path)
+    manifest = tmp_path / "agent-guardrails.manifest.json"
+    scout = tmp_path / "agents" / "scout.md"
+    scout.write_text("older release", encoding="utf-8")  # pretend an older version wrote this
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["files"]["agents/scout.md"] = hashlib.sha256(scout.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    (tmp_path / "agents" / "reviewer.md").write_text("I changed this", encoding="utf-8")
+    p = run(tmp_path)
+    assert "update agents/scout.md" in p.stdout and "Kept your edits" in p.stdout
+    assert scout.read_bytes() == (ROOT / "agents" / "scout.md").read_bytes()
+    assert (tmp_path / "agents" / "reviewer.md").read_text(encoding="utf-8") == "I changed this"
+
+
+def test_plugin_and_installer_register_the_same_hooks():
+    sys.path.insert(0, str(ROOT))
+    import install
+    data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    plugin = {(event, g.get("matcher"), h["command"].split("/hooks/")[1].rstrip('"'))
+              for event, groups in data.items() for g in groups for h in g["hooks"]}
+    assert plugin == set(install.HOOKS)

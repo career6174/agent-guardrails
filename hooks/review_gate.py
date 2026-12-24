@@ -15,6 +15,12 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from ledger import log
+except ImportError:  # copied on its own: still works, just does not log
+    def log(*_args, **_kwargs):
+        pass
+
 DELIVERABLE = re.compile(os.environ.get("REVIEW_GATE_PATTERN", r"\.(html|py|sql|ipynb)$"))
 REVIEWER = os.environ.get("REVIEW_GATE_AGENT", "reviewer")
 MAX_BLOCKS = int(os.environ.get("REVIEW_GATE_MAX_BLOCKS", 3))
@@ -70,6 +76,7 @@ def main() -> int:
         if n >= MAX_BLOCKS:
             return 0  # fail open for this exact pending set
         counter.write_text(str(n + 1))
+        log("review_gate", "block", ", ".join(pending), event.get("session_id", ""))
     except Exception:  # noqa: BLE001 - never trap the user because the guard itself broke
         return 0
     print(json.dumps({"decision": "block", "reason":

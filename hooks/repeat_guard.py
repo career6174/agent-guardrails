@@ -14,6 +14,12 @@ import sys
 from pathlib import Path
 
 try:
+    from ledger import log
+except ImportError:  # copied on its own: still works, just does not log
+    def log(*_args, **_kwargs):
+        pass
+
+try:
     import fcntl
 except ImportError:  # Windows: no flock; a rare lost update only delays a warning
     fcntl = None
@@ -67,6 +73,7 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - a guard must never crash the agent
         return 0
     if count >= BLOCK_AT:
+        log("repeat_guard", "block", json.dumps(event.get("tool_input"), ensure_ascii=False), event.get("session_id", ""))
         print(f"Blocked: identical call #{count} in the last {WINDOW}. Change parameters, "
               "switch tool, or report the obstacle.", file=sys.stderr)
         return 2

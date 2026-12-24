@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install, check or remove agent-guardrails in a Claude Code config folder.
 
-    python3 install.py              register the three hooks and copy the two subagents
+    python3 install.py              register the hooks, copy the subagents and skills
     python3 install.py --dry-run    show what would change, write nothing
     python3 install.py --doctor     check an existing install and run the live block demo
     python3 install.py --uninstall  remove exactly what the installer added
@@ -13,12 +13,14 @@ registered are left alone.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -26,11 +28,19 @@ REPO = Path(__file__).resolve().parent
 HOOKS = [  # (event, matcher or None, script)
     ("PreToolUse", "Bash", "safe_delete_guard.py"),
     ("PreToolUse", "*", "repeat_guard.py"),
+    ("PreToolUse", "*", "rule_guard.py"),
     ("Stop", None, "review_gate.py"),
+    ("Stop", None, "promise_gate.py"),
+    ("UserPromptSubmit", None, "correction_log.py"),
 ]
-AGENTS = ["reviewer.md", "scout.md"]
+COPIES = [  # same relative path in this repo and in the Claude Code config folder
+    "agents/reviewer.md",
+    "agents/scout.md",
+    "skills/encode-the-fix/SKILL.md",
+    "skills/harness-review/SKILL.md",
+]
 PLUGIN_ID = "agent-guardrails@"
-MANIFEST = "agent-guardrails.manifest.json"  # which subagent files this installer created
+MANIFEST = "agent-guardrails.manifest.json"  # which files this installer created, with their hash
 
 
 class Abort(Exception):
@@ -146,12 +156,19 @@ def save_settings(path: Path, settings: dict) -> Path | None:
     return backup
 
 
-def read_manifest(cfg: Path) -> list[str]:
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_manifest(cfg: Path) -> dict[str, str]:
+    """{relative path: hash when we wrote it}. Version 1 stored agent names only, so no hash."""
     try:
         data = json.loads((cfg / MANIFEST).read_text(encoding="utf-8"))
-        return [n for n in data.get("agents", []) if n in AGENTS]
-    except (OSError, ValueError, AttributeError):
-        return []
+        known = {f"agents/{n}": "" for n in data.get("agents", [])}
+        known.update(data.get("files", {}))
+        return {k: str(v) for k, v in known.items() if k in COPIES}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
 
 
 def plugin_installed(cfg: Path) -> bool:
@@ -165,8 +182,10 @@ def demo() -> bool:
     """Feed the delete guard a fake dangerous command and confirm that it blocks."""
     command = "r" + "m -rf ./everything"
     event = {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "install-demo"}
-    proc = subprocess.run([sys.executable, str(REPO / "hooks" / "safe_delete_guard.py")],
-                          input=json.dumps(event), text=True, capture_output=True)
+    with tempfile.TemporaryDirectory() as scratch:  # keep the demo out of the user's own event log
+        proc = subprocess.run([sys.executable, str(REPO / "hooks" / "safe_delete_guard.py")],
+                              input=json.dumps(event), text=True, capture_output=True,
+                              env={**os.environ, "AGENT_GUARDRAILS_STATE": scratch})
     print(f"  Demo: pretended the agent ran  {command}")
     if proc.returncode == 2:
         print(f"  Result: BLOCKED. The agent would be told: {proc.stderr.strip()}")
@@ -195,29 +214,36 @@ def install(cfg: Path, dry: bool) -> int:
         if backup:
             print(f"  Backup of your old file: {backup}")
 
-    print("2. Subagents")
+    print("2. Subagents and skills")
     created = read_manifest(cfg)
-    for name in AGENTS:
-        src, dst = REPO / "agents" / name, cfg / "agents" / name
+    for name in COPIES:
+        src, dst = REPO / name, cfg / name
         if dst.exists() and dst.read_bytes() == src.read_bytes():
             print(f"  {name}: already there. No change.")
-        elif dst.exists() and name not in created:
+            if name in created:
+                created[name] = digest(src)
+            continue
+        if dst.exists() and name not in created:
             print(f"  {name}: you already have your own file with this name. Kept yours.")
-        elif dst.exists():
+            continue
+        if dst.exists() and digest(dst) != created[name]:
             print(f"  {name}: you edited the copy we installed. Kept your edits.")
-        else:
-            if not dry:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, dst)
-                created = sorted(set(created) | {name})
-                (cfg / MANIFEST).write_text(json.dumps({"agents": created}) + "\n", encoding="utf-8")
-            print(f"  {tag} copy {name} -> {dst}")
+            continue
+        verb = "update" if dst.exists() else "copy"
+        if not dry:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+            created[name] = digest(src)
+        print(f"  {tag} {verb} {name} -> {dst}")
+    if created and not dry:
+        (cfg / MANIFEST).write_text(json.dumps({"files": created}, indent=1) + "\n", encoding="utf-8")
 
     print("3. Proof that it works")
     ok = demo()
     print("\nDone." if not dry else "\nDry run finished.", "Restart Claude Code (or open a new session) so it loads the hooks.")
     print(f"Optional rule file to adapt: {REPO / 'templates' / 'CLAUDE.md'}")
     print(f"Check later:  {python_cmd()} {quote(REPO / 'install.py')} --doctor")
+    print(f"Every week:   {python_cmd()} {quote(REPO / 'harness.py')} weekly <your project folders>")
     print(f"Remove:       {python_cmd()} {quote(REPO / 'install.py')} --uninstall")
     return 0 if ok else 1
 
@@ -235,14 +261,16 @@ def uninstall(cfg: Path, dry: bool) -> int:
     if not removed:
         print("  No agent-guardrails hooks found in settings.json.")
     created = read_manifest(cfg)
-    for name in AGENTS:
-        src, dst = REPO / "agents" / name, cfg / "agents" / name
+    for name in COPIES:
+        dst = cfg / name
         if not dst.exists():
             continue
-        if name in created and dst.read_bytes() == src.read_bytes():
+        if name in created and digest(dst) in (created[name], digest(REPO / name)):
             if not dry:
                 dst.unlink()
-            print(f"  {tag} subagent {dst}")
+                if name.startswith("skills/") and not any(dst.parent.iterdir()):
+                    dst.parent.rmdir()
+            print(f"  {tag} {dst}")
         elif name in created:
             print(f"  Kept {dst} (you edited it after install).")
         else:
@@ -261,13 +289,14 @@ def doctor(cfg: Path) -> int:
         found = registered(settings, event, script)
         ok &= found
         print(f"  {'ok     ' if found else 'MISSING'} {event}: {script}")
-    for name in AGENTS:
-        found = (cfg / "agents" / name).exists()
+    for name in COPIES:
+        found = (cfg / name).exists()
         ok &= found
-        print(f"  {'ok     ' if found else 'MISSING'} subagent {name}")
+        print(f"  {'ok     ' if found else 'MISSING'} {name}")
     if plugin_installed(cfg):
         print("  note: the plugin copy is installed too. Keep only one route.")
-    ok &= demo()
+    print("Firing each guard once with a bad and a good example:")
+    ok &= subprocess.run([sys.executable, str(REPO / "harness.py"), "check"]).returncode == 0
     print("All good." if ok else "Problems found. Run install.py again, or see INSTALL.md.")
     return 0 if ok else 1
 

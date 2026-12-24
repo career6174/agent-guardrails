@@ -13,7 +13,13 @@ import re
 import shlex
 import sys
 
-DELETERS = {"rm", "rmdir", "shred", "unlink"}
+try:
+    from ledger import log
+except ImportError:  # copied on its own: still works, just does not log
+    def log(*_args, **_kwargs):
+        pass
+
+DELETERS = {"rm", "shred", "unlink"}  # not rmdir: it only removes empty folders
 WRAPPERS = {"sudo", "env", "command", "xargs", "nohup", "time", "nice", "exec", "builtin", "doas", "timeout",
             "then", "do", "else", "elif", "{", "!"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
@@ -120,10 +126,12 @@ def main() -> int:
         event = json.load(sys.stdin)
         if event.get("tool_name") != "Bash":
             return 0
-        reason = check(str((event.get("tool_input") or {}).get("command", "")))
+        command = str((event.get("tool_input") or {}).get("command", ""))
+        reason = check(command)
     except Exception:  # noqa: BLE001 - fail open on anything unexpected; never brick the agent
         return 0
     if reason:
+        log("safe_delete_guard", "block", command, event.get("session_id", ""))
         print(f"Blocked: {reason}. Use `trash-put <path>` (recoverable) or `mv <path> ./_attic/`; "
               "for git, commit or copy first, then ask the user.", file=sys.stderr)
         return 2
