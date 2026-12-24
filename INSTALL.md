@@ -14,7 +14,7 @@ Then restart Claude Code. To preview first, add `-s -- --dry-run` after `bash`: 
 
 | What | Where | How to undo |
 |---|---|---|
-| This repo | `~/.claude/agent-guardrails/` | Move the folder to the trash |
+| This repo | `~/.claude/agent-guardrails/` | Run `--uninstall` first, then move the folder to the trash |
 | Six hook entries | `~/.claude/settings.json` (a timestamped backup is written beside it first) | `install.py --uninstall`, or restore the backup |
 | Two subagents and two skills | `~/.claude/agents/reviewer.md`, `scout.md`; `~/.claude/skills/encode-the-fix/`, `harness-review/` (skipped if you already have files with those names) | `install.py --uninstall` removes only the files it created, and only if you have not edited them |
 | A small list of what was created | `~/.claude/agent-guardrails.manifest.json` | Removed by `--uninstall` |
@@ -59,7 +59,7 @@ git clone https://github.com/career6174/agent-guardrails "$env:USERPROFILE\.clau
 python "$env:USERPROFILE\.claude\agent-guardrails\install.py"
 ```
 
-In Git Bash the one-command install above works as it is. On Windows the registered hook commands were verified running under Git Bash, which is what Claude Code uses when it is installed. On Windows the repeat guard has no file lock, so when several tool calls run at the same moment a repeat can occasionally go uncounted; the other two guards are unaffected.
+In Git Bash the one-command install above works as it is. On Windows the registered hook commands were verified running under Git Bash, which is what Claude Code uses when it is installed. On Windows the repeat guard has no file lock, so when several tool calls run at the same moment a repeat can occasionally go uncounted; the other hooks are unaffected.
 
 **One project only** (nothing in your user settings): run from the project root.
 
@@ -87,16 +87,16 @@ Use this when the installer stops (for example your `settings.json` is not valid
 {
   "hooks": {
     "PreToolUse": [
-      {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/safe_delete_guard.py"}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/repeat_guard.py"}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/rule_guard.py"}]}
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/safe_delete_guard.py ] || python3 ~/.claude/agent-guardrails/hooks/safe_delete_guard.py"}]},
+      {"matcher": "*", "hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/repeat_guard.py ] || python3 ~/.claude/agent-guardrails/hooks/repeat_guard.py"}]},
+      {"matcher": "*", "hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/rule_guard.py ] || python3 ~/.claude/agent-guardrails/hooks/rule_guard.py"}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/review_gate.py"}]},
-      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/promise_gate.py"}]}
+      {"hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/review_gate.py ] || python3 ~/.claude/agent-guardrails/hooks/review_gate.py"}]},
+      {"hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/promise_gate.py ] || python3 ~/.claude/agent-guardrails/hooks/promise_gate.py"}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/correction_log.py"}]}
+      {"hooks": [{"type": "command", "command": "[ ! -f ~/.claude/agent-guardrails/hooks/correction_log.py ] || python3 ~/.claude/agent-guardrails/hooks/correction_log.py"}]}
     ]
   }
 }
@@ -155,6 +155,8 @@ Before you rely on a rule, replay your own history through it: `python3 ~/.claud
 | `already installed as a Claude Code plugin` | Both routes at once | Keep one: remove the plugin, or skip the script |
 | `could not update ... (local changes?)` | You edited files in the install folder | Move your edits elsewhere, or set `AGENT_GUARDRAILS_HOME` to a fresh folder |
 | `cannot be quoted safely on Windows` | The install folder path contains `"`, `$` or a backtick | Clone into a folder without those characters |
+| Every tool call, prompt or stop is refused with `can't open file` | Version 1 only: the install folder was deleted or moved while the hooks were still registered | Remove the `agent-guardrails` entries from `~/.claude/settings.json` by hand, or install again. Version 2 lets everything through in this case |
+| `--doctor` says `STALE` | The hooks point to another folder or an older version | Run `install.py` from the folder you want to use |
 | Hooks do not fire | Claude Code was not restarted, or a project-level setting disables hooks | Restart; run `--doctor`; check `/hooks` inside Claude Code |
 | The review gate blocks too often | Its default file pattern does not suit your work | Set `REVIEW_GATE_PATTERN` ([Settings](#settings)) |
 

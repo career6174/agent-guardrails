@@ -65,7 +65,7 @@ def record(session: str, fp: str | None) -> int:
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         if event.get("tool_name") in IGNORE:
             return 0
         reset = event.get("tool_name") in RESETS

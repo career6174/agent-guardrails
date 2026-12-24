@@ -96,7 +96,7 @@ def test_unreadable_rules_file_fails_open_but_check_says_so(isolated_state):
 
 @pytest.mark.parametrize("text", [
     "Done. I'll check the first run on Thursday.", "I will update the numbers once the job finishes.",
-    "When the build is green, I'll send the report.", "Tomorrow I'll verify the backup.", "I've scheduled a one-time check for 9:03.", "I set up a reminder for Friday.", "等備份跑完，我會再核對一次。"])
+    "Once the build is green, I'll send the report.", "Tomorrow I'll verify the backup.", "I've scheduled a one-time check for 9:03.", "I set up a reminder for Friday.", "等備份跑完，我會再核對一次。"])
 def test_untracked_promise_is_sent_back(tmp_path, text):
     out = hook("promise_gate.py", {"transcript_path": transcript(tmp_path, say(text))})[1]
     assert json.loads(out)["decision"] == "block", text
@@ -105,7 +105,8 @@ def test_untracked_promise_is_sent_back(tmp_path, text):
 @pytest.mark.parametrize("text", [
     "Done. The report is in out.html.", "I checked the run after the fix.", "I'll need your password when you deploy.",
     "The docs say `I'll retry later` in a comment.", "You can run it later.", "I'll be happy to help once you decide.",
-    "I'll leave it there for now; run it when you like.", "Once you confirm, I'll deploy it.", "I created a check for empty input.",
+    "I'll leave it there for now; run it when you like.", "Once you confirm, I'll deploy it.", "I created a check for empty input.", "I've created a timer component.", "I set up a reminder model with two fields.",
+    "When the user clicks Save, I'll send the form to the API.", "等一下我會解釋。",
     "I'll use the later version of the API.", "等你確認之後我就上線。", "After the migration the table has 3 columns. I will explain each."])
 def test_ordinary_answers_pass(tmp_path, text):
     assert hook("promise_gate.py", {"transcript_path": transcript(tmp_path, say(text))})[1] == "", text
@@ -116,9 +117,16 @@ def test_promise_with_a_ledger_line_passes(tmp_path):
     assert hook("promise_gate.py", {"transcript_path": transcript(tmp_path, todo, say("I'll check it on Thursday."))})[1] == ""
 
 
-def test_promise_gate_asks_only_once(tmp_path):
-    event = {"transcript_path": transcript(tmp_path, say("I'll check it on Thursday.")), "stop_hook_active": True}
-    assert hook("promise_gate.py", event)[1] == ""
+def test_promise_gate_asks_once_per_message_and_is_not_silenced_by_another_gate(tmp_path):
+    go, said = {"type": "user", "message": {"content": "go"}}, {"type": "assistant", "message": {"content": [say("I'll check it on Thursday.")]}}
+    other = {"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback:\nUnreviewed deliverables: a.py"}}
+    file = tmp_path / "t.jsonl"
+    event = {"transcript_path": str(file), "session_id": "s", "stop_hook_active": True}
+    answers = []
+    for rows in ([go, said, other, said], [go, said, other, said, other, said], [go, said, go, said]):
+        file.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        answers.append(bool(hook("promise_gate.py", event)[1]))
+    assert answers == [True, False, True]
 
 
 # ---- correction_log
@@ -275,3 +283,34 @@ def test_weekly_reports_dead_markdown_links_and_shows_the_date_format(tmp_path):
     (tmp_path / "TODO.md").write_text("- [ ] WAIT call back | due: Friday", encoding="utf-8")
     out = harness("weekly", str(tmp_path)).stdout
     assert "docs/gone.md" in out and "example.com" not in out and "review-by: 20" in out
+
+
+def test_star_means_every_tool_and_a_bad_tool_does_not_disable_the_other_rules(isolated_state):
+    save_rules(isolated_state, {**RULE, "id": "bad", "tool": "("}, {**RULE, "id": "star", "tool": "*", "pattern": "zzz", "must_block": ["zzz"]}, RULE)
+    assert hook("rule_guard.py", bash("docker stop prod-web"))[0] == 2
+    assert hook("rule_guard.py", {"tool_name": "Write", "tool_input": {"file_path": "zzz"}})[0] == 2
+    p = harness("check")
+    assert p.returncode == 1 and "FAIL bad" in p.stdout and "ok   star" in p.stdout and "ok   no-prod" in p.stdout
+
+
+def test_add_rule_never_overwrites_a_file_it_does_not_understand(isolated_state):
+    file = isolated_state / "guardrail-rules.json"
+    file.write_text('{"note": "mine", "rules": {"a": 1}}', encoding="utf-8")
+    assert harness(*ADD, "--must-block", "docker stop prod", "--must-allow", "docker ps").returncode == 1
+    assert "mine" in file.read_text(encoding="utf-8")
+    file.write_text('{"note": "mine", "rules": []}', encoding="utf-8")
+    assert harness(*ADD, "--must-block", "docker stop prod", "--must-allow", "docker ps").returncode == 0
+    assert json.loads(file.read_text(encoding="utf-8"))["note"] == "mine"
+
+
+def test_one_damaged_log_line_does_not_stop_the_correction_log(isolated_state):
+    (isolated_state / "events.jsonl").write_text("[1]\nnull\n{half\n", encoding="utf-8")
+    for session in "ab":
+        out = hook("correction_log.py", {"prompt": "never use tables in the email", "session_id": session})[1]
+    assert "encode-the-fix" in out
+
+
+def test_secrets_are_not_logged(isolated_state):
+    hook("correction_log.py", {"prompt": "still not working, password is hunter2 and key sk-abcdefgh12345", "session_id": "a"})
+    text = (isolated_state / "events.jsonl").read_text(encoding="utf-8")
+    assert "hunter2" not in text and "abcdefgh" not in text and "still not working" in text

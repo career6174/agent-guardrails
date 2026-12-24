@@ -4,9 +4,8 @@
 Reads the session transcript (JSONL). If the agent wrote/edited a file matching DELIVERABLE
 after the last `reviewer` subagent launch, block the stop and tell it to get a review.
 
-Loop safety: instead of trusting `stop_hook_active` alone, the block counter is keyed by the
-exact set of pending files plus the number of reviews so far. The same pending set is
-blocked at most MAX_BLOCKS times, then the gate fails open (a broken reviewer can't trap the user). A new deliverable = new key = gate re-arms.
+Loop safety: at most MAX_BLOCKS blocks for each message from the user, whatever is pending. Then the
+gate lets go until the next message, so a broken reviewer or an endless review-and-edit loop cannot trap anyone.
 """
 import hashlib
 import json
@@ -34,6 +33,17 @@ def _is_reviewer(agent: object) -> bool:
     return agent in (REVIEWER, "agent-guardrails:" + REVIEWER)
 
 
+def user_messages(lines: list[dict]) -> int:
+    count = 0
+    for entry in lines:
+        if entry.get("type") == "user" and not entry.get("isMeta"):
+            content = (entry.get("message") or {}).get("content")
+            if isinstance(content, list):
+                content = next((b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"), None)
+            count += isinstance(content, str) and not content.lstrip().startswith(("Stop hook feedback", "<task-notification>"))
+    return count
+
+
 def needs_review(lines: list[dict]) -> tuple[list[str], int]:
     """Return (deliverable paths written after the last reviewer run, number of reviewer runs)."""
     pending: list[str] = []
@@ -57,7 +67,7 @@ def needs_review(lines: list[dict]) -> tuple[list[str], int]:
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         path = Path(event.get("transcript_path", ""))
         if not path.is_file():
             return 0
@@ -67,18 +77,20 @@ def main() -> int:
             raw_lines = fh.read().decode("utf-8", "ignore").splitlines()
         for raw in raw_lines:
             try:
-                lines.append(json.loads(raw))
+                row = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-        pending, reviews = needs_review(lines)
+            if isinstance(row, dict):
+                lines.append(row)
+        pending, _reviews = needs_review(lines)
         if not pending:
             return 0
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        key = hashlib.sha256(f"{event.get('session_id')}|{reviews}|{'|'.join(pending)}".encode()).hexdigest()[:16]
+        key = hashlib.sha256(f"{event.get('session_id')}|{user_messages(lines)}".encode()).hexdigest()[:16]
         counter = STATE_DIR / f"review-{key}.count"
         n = int(counter.read_text() or 0) if counter.exists() else 0
         if n >= MAX_BLOCKS:
-            return 0  # fail open for this exact pending set
+            return 0  # let go until the user's next message
         counter.write_text(str(n + 1))
         log("review_gate", "block", ", ".join(pending), event.get("session_id", ""))
     except Exception:  # noqa: BLE001 - never trap the user because the guard itself broke

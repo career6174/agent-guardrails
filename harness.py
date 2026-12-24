@@ -17,6 +17,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -73,10 +74,17 @@ def canaries(folder: str) -> list[tuple[str, dict, dict]]:
 
 
 def fire(hook: str, event: dict, env: dict) -> bool:
-    """Run a hook the way Claude Code does; True if it stopped the agent."""
+    """Run a hook the way Claude Code does; True if it stopped or warned the agent."""
     proc = subprocess.run([sys.executable, str(REPO / "hooks" / hook)], input=json.dumps(event), text=True,
                           capture_output=True, env=env, encoding="utf-8")
-    return proc.returncode == 2 or '"decision": "block"' in proc.stdout
+    return proc.returncode == 2 or '"decision": "block"' in proc.stdout or "(rule " in proc.stdout
+
+
+def rule_event(rule: dict, text: str) -> dict:
+    """A tool call that contains one of the rule's own examples."""
+    tool = str(rule.get("tool") or "Bash").split("|")[0]
+    tool = tool if re.fullmatch(r"\w+", tool) else "Bash"
+    return {"tool_name": tool, "tool_input": {"command" if tool == "Bash" else "file_path": text}, "session_id": "canary"}
 
 
 def check(_args: argparse.Namespace) -> int:
@@ -109,7 +117,14 @@ def check(_args: argparse.Namespace) -> int:
     for rule in rules:
         found = rule_guard.problems(rule)
         name = rule.get("id", "?") if isinstance(rule, dict) else "?"
-        line(not found, f"{name}" + (f": skipped, {'; '.join(found)}" if found else ""))
+        if not found:  # and through the real hook, together with all the other rules
+            with tempfile.TemporaryDirectory() as tmp:
+                env = {**os.environ, "AGENT_GUARDRAILS_STATE": tmp}
+                found = [f"did not fire in the hook on: {s}" for s in rule["must_block"]
+                         if not fire("rule_guard.py", rule_event(rule, s), env)]
+            line(not found, f"{name}" + (f": {'; '.join(found)}" if found else ""))
+        else:
+            line(False, f"{name}: skipped, {'; '.join(found)}")
     print("All good." if ok else "Something is not working. A guard that fails is silent in daily use, so fix it now.")
     return 0 if ok else 1
 
@@ -271,6 +286,10 @@ def weekly(args: argparse.Namespace) -> int:
     if total > BUDGET_TOKENS:
         actions.append(f"Instruction files are {total} tokens. Move details into files that load on demand, or cut.")
 
+    for old in ledger.path().parent.glob("*"):  # our own small counters, one or two per session
+        if re.fullmatch(r"(repeat-.*\.json|review-.*\.count|promise-.*\.asked)", old.name) and old.stat().st_mtime < now - 30 * DAY:
+            old.unlink()
+
     print("\n## Do this week")
     for number, action in enumerate(actions, 1):
         print(f"{number}. {action}")
@@ -290,19 +309,23 @@ def add_rule(args: argparse.Namespace) -> int:
     if found:
         print("Rule not added. " + "\n".join(found), file=sys.stderr)
         return 1
-    path = rule_guard.rules_path()
+    path, extra, rules = rule_guard.rules_path(), {}, []
     try:
-        rules = rule_guard.load_rules(path)
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            extra, rules = (data, data.get("rules", [])) if isinstance(data, dict) else ({}, data)
+        if not isinstance(rules, list):
+            raise ValueError('"rules" must be a list')
     except (OSError, ValueError) as exc:
-        print(f"{path} cannot be read ({exc}). Nothing was changed.", file=sys.stderr)
+        print(f"{path} cannot be used ({exc}). Nothing was changed.", file=sys.stderr)
         return 1
     if any(isinstance(r, dict) and r.get("id") == args.id for r in rules):
         print(f"A rule called {args.id} already exists in {path}. Nothing was changed.", file=sys.stderr)
         return 1
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"rules": rules + [rule]}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    from install import write_private
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+    write_private(path, json.dumps({**extra, "rules": rules + [rule]}, indent=2, ensure_ascii=False) + "\n")
     print(f"Added {args.id} to {path}. Tested on {len(args.must_block)} bad and {len(args.must_allow)} good example(s). "
           "Active from the next tool call. See how it treats a variation: harness.py try '<command>'")
     return 0

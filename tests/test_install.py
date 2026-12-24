@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -204,7 +205,6 @@ def test_group_with_null_hooks_does_not_crash(tmp_path):
 
 
 def test_install_from_a_path_with_spaces_and_non_ascii(tmp_path):
-    import shutil
     repo = tmp_path / "my tools 工具" / "agent-guardrails"
     shutil.copytree(ROOT, repo, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache"))
     cfg = tmp_path / "cfg dir"
@@ -257,10 +257,57 @@ def test_our_unedited_copy_is_updated_but_an_edited_one_is_kept(tmp_path):
     assert (tmp_path / "agents" / "reviewer.md").read_text(encoding="utf-8") == "I changed this"
 
 
+def fire_all(cfg, event):
+    shell = {"executable": shutil.which("bash")} if os.name == "nt" and shutil.which("bash") else {}
+    return [subprocess.run([shutil.which("bash") or "bash", "-c", c], input=json.dumps(event), text=True, capture_output=True).returncode
+            for c in commands(cfg)] if shell or os.name != "nt" else []
+
+
+READ = {"tool_name": "Read", "tool_input": {"file_path": "a"}, "session_id": "t", "prompt": "hi"}
+
+
+def test_deleting_or_moving_the_folder_never_locks_the_user_out(tmp_path):
+    old, new, cfg = tmp_path / "old" / "agent-guardrails", tmp_path / "new" / "agent-guardrails", tmp_path / "cfg"
+    shutil.copytree(ROOT, old, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache"))
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(cfg)}
+    assert subprocess.run([sys.executable, str(old / "install.py")], capture_output=True, env=env).returncode == 0
+    new.parent.mkdir()
+    old.rename(new)
+    assert set(fire_all(cfg, READ)) <= {0}  # a missing file must not mean "block"
+    p = subprocess.run([sys.executable, str(new / "install.py"), "--doctor"], text=True, capture_output=True, env=env)
+    assert p.returncode == 1 and "STALE" in p.stdout
+    p = subprocess.run([sys.executable, str(new / "install.py")], text=True, capture_output=True, env=env)
+    assert "replaces an older entry" in p.stdout
+    got = commands(cfg)
+    assert len(got) == 6 and all("/new/agent-guardrails/" in c for c in got)
+
+
+def test_symlink_and_permissions_of_the_settings_file_survive(tmp_path):
+    if os.name == "nt":
+        return
+    real, cfg = tmp_path / "dotfiles.json", tmp_path / "cfg"
+    cfg.mkdir()
+    real.write_text('{"env": {"KEY": "secret"}}', encoding="utf-8")
+    real.chmod(0o600)
+    (cfg / "settings.json").symlink_to(real)
+    assert run(cfg).returncode == 0
+    assert (cfg / "settings.json").is_symlink()
+    assert "hooks" in json.loads(real.read_text(encoding="utf-8")) and real.stat().st_mode & 0o777 == 0o600
+
+
+def test_duplicate_entries_are_reduced_to_one(tmp_path):
+    run(tmp_path)
+    s = settings(tmp_path)
+    s["hooks"]["Stop"].append(json.loads(json.dumps(s["hooks"]["Stop"][0])))
+    (tmp_path / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    run(tmp_path)
+    assert len(commands(tmp_path)) == 6 and run(tmp_path, "--doctor").returncode == 0
+
+
 def test_plugin_and_installer_register_the_same_hooks():
     sys.path.insert(0, str(ROOT))
     import install
     data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    plugin = {(event, g.get("matcher"), h["command"].split("/hooks/")[1].rstrip('"'))
+    plugin = {(event, g.get("matcher"), h["command"].split("/hooks/")[-1].rstrip('"'))
               for event, groups in data.items() for g in groups for h in g["hooks"]}
     assert plugin == set(install.HOOKS)

@@ -47,7 +47,7 @@ Every row happened in the author's own setup.
 | | What goes wrong | What it cost |
 |---|---|---|
 | 1 | **It destroys work.** A permanent delete, or a git command that takes away unsaved edits | One `git stash` in a folder shared by several sessions swept away 6,033 uncommitted files |
-| 2 | **It says "done" without looking.** The summary is confident, the result was never opened | An independent reviewer found something to fix in 70% of 2,240 deliverables on first review |
+| 2 | **It says "done" without looking.** The summary is confident, the result was never opened | An independent reviewer flagged something in 70% of 2,240 deliverables on first review |
 | 3 | **It promises and forgets.** "I'll check on Thursday", in a session that will not exist on Thursday | 116 of 226 such promises had no note anywhere |
 | 4 | **It repeats a mistake you already corrected.** Your correction lived in one conversation | You become the memory of the system |
 | 5 | **It touches the one thing it must not.** | Production once stayed down two hours longer, because an agent saw the error and only wrote it on a list |
@@ -68,9 +68,9 @@ One idea: **put a small program where the agent acts, and let a second agent jud
 | 5. Off-limits things | Your own rules, as data: a pattern, a reason, one example it must stop and one it must let through | [`rule_guard.py`](hooks/rule_guard.py) |
 | 6. Rot | A weekly report of what to add, chase and delete | [`harness.py`](harness.py), [section 3](#3-keeping-it-alive) |
 
-Also included: [`repeat_guard.py`](hooks/repeat_guard.py) (stops the fifth identical call in a row) and [`scout.md`](agents/scout.md) (looks for an existing solution before anything is built).
+Also included: [`repeat_guard.py`](hooks/repeat_guard.py) (stops the fifth identical call among the last twenty) and [`scout.md`](agents/scout.md) (looks for an existing solution before anything is built).
 
-Three design choices hold it together. The checks run **outside the model**, so the five-hundredth call is treated like the first. **Maker and checker are different agents**, the same control banks use for payments. And every guard **steps aside when it breaks**: a crash lets the agent continue, and the two checks at the end of a turn let go after three tries (review) or one (promises).
+Three design choices hold it together. The checks run **outside the model**, so the five-hundredth call is treated like the first. **Maker and checker are different agents**, the same control banks use for payments. And every guard **steps aside when it breaks**: a crash lets the agent continue, and the two checks at the end of a turn let go after three tries (review) or one (promises) for each message you send. Even deleting the install folder does not lock you out.
 
 ### Does it work?
 
@@ -213,7 +213,7 @@ python3 harness.py try './ctl  stop prod-web'
 | | 出咩事 | 代價 |
 |---|---|---|
 | 1 | **整爛你嘅嘢。** 永久刪檔，或者用 git 指令拎走未儲存嘅改動 | 幾個對話共用一個資料夾，一次 `git stash` 就掃走 6,033 個未儲存嘅檔案 |
-| 2 | **未睇過就話「做完」。** 總結好有信心，成果冇人打開過 | 2,240 份成果第一次俾獨立審查員睇，70% 有嘢要改 |
+| 2 | **未睇過就話「做完」。** 總結好有信心，成果冇人打開過 | 2,240 份成果第一次俾獨立審查員睇，70% 被指出有問題 |
 | 3 | **應承咗就唔記得。** 「星期四我會睇」，但嗰個對話星期四已經唔存在 | 226 次承諾入面，116 次冇喺任何地方記低 |
 | 4 | **你糾正過，佢再犯。** 你嘅糾正只留喺嗰一次對話 | 變成你做個系統嘅記憶 |
 | 5 | **掂咗唔應該掂嘅嘢。** | 試過有助手見到正式服務出錯，只係寫低做待辦，服務多停咗兩個鐘 |
@@ -234,9 +234,9 @@ python3 harness.py try './ctl  stop prod-web'
 | 5. 禁區 | 你自己嘅規則，用資料寫，唔使寫程式：一個字眼、一個原因、一個應該擋嘅例子、一個應該放行嘅例子 | [`rule_guard.py`](hooks/rule_guard.py) |
 | 6. 規則變壞 | 每星期一份報告：加乜、追乜、刪乜 | [`harness.py`](harness.py) |
 
-另外附送：[`repeat_guard.py`](hooks/repeat_guard.py)（同一個動作連續第五次就擋）同 [`scout.md`](agents/scout.md)（開工前先搵有冇現成方案）。
+另外附送：[`repeat_guard.py`](hooks/repeat_guard.py)（最近二十個動作入面，同一個做到第五次就擋）同 [`scout.md`](agents/scout.md)（開工前先搵有冇現成方案）。
 
-三個設計決定：檢查喺**模型外面**運行，第五百次同第一次一樣咁嚴；**做嘅同核嘅分開**，同銀行批款一人做一人核係同一道理；每個檢查**自己壞咗會讓路**，出錯就放行；收工前嗰兩個檢查亦唔會困住你，審查閘擋夠三次放手，承諾閘只問一次。
+三個設計決定：檢查喺**模型外面**運行，第五百次同第一次一樣咁嚴；**做嘅同核嘅分開**，同銀行批款一人做一人核係同一道理；每個檢查**自己壞咗會讓路**，出錯就放行；收工前嗰兩個檢查亦唔會困住你，你每講一句，審查閘最多擋三次，承諾閘只問一次。連安裝資料夾被刪走都唔會鎖死你。
 
 ### 有冇用？
 

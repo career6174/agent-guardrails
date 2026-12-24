@@ -84,9 +84,9 @@ Every rule has the same shape: **the rule, why it exists, and how it is enforced
 
 ## 14. Guards fail open and say so
 
-- **Rule.** A guard that crashes must let the agent continue. A gate that keeps blocking must give up after a fixed number of tries and tell the human. Guards are seatbelts against accidents, never the only line of defence.
+- **Rule.** A guard that crashes must let the agent continue. A gate that keeps blocking must give up after a fixed number of tries. Guards are seatbelts against accidents, never the only line of defence.
 - **Why.** A headless agent that opens an interactive prompt nobody can see hangs forever, and a gate that never gives up is the same thing.
-- **Enforced by.** In the hooks here, malformed input, odd environment values and corrupt state never block (tested), and the review gate gives up after three blocks on the same pending set (tested).
+- **Enforced by.** In the hooks here, malformed input, odd environment values and corrupt state never block (tested), the review gate gives up after three blocks for each message from the user, and a deleted or moved install folder lets everything through (all tested). Version 1 got the last one wrong: Python exits with code 2 when a script is missing, and 2 means "block".
 
 ## 15. Every rule carries its own exit
 

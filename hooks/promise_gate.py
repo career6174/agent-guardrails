@@ -7,9 +7,11 @@ answer is sent back once with the format to use:
 
     - [ ] WAIT <what> | condition: <checkable> | review-by: YYYY-MM-DD | then: <action>
 
-`harness.py weekly` lists the WAIT lines that are due. Asks once per turn, then lets go.
+`harness.py weekly` lists the WAIT lines that are due. Asks once for each message from the user, then lets go.
 """
+import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -20,19 +22,21 @@ except ImportError:
     def log(*_args, **_kwargs):
         pass
 
-LATER = (r"(?:(?:once|when|after|as soon as)(?! you\b| your\b)|tomorrow|later|next (?:week|time|run)|tonight"
-         r"|in (?:an?|\d+) (?:hour|minute|day|week)s?|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)")
+SOON = (r"(?:(?:once|as soon as)(?! you\b| your\b)|tomorrow|later|next (?:week|time|run)|tonight"
+        r"|in (?:an?|\d+) (?:hour|minute|day|week)s?|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)")
+LATER = SOON[:-1] + r"|(?:when|after)(?! you\b| your\b))"
 DO = (r"(?:check|verify|confirm|update|fix|run|rerun|retry|follow|report|come back|get back|send|review|look|revisit|monitor|watch|finish"
       r"|continue|remind|tell|let you know|notify|deliver|post|merge|deploy|clean)")
 I_WILL = r"\bI(?:'|\u2019)?(?:ll| will) (?:then |also )?"
 # "Once you confirm, I'll deploy" is not caught: the user has to come back first, and then the session is there.
 PROMISE = re.compile(
     rf"{I_WILL}{DO}\b[^.\n]{{0,80}}?\b{LATER}\b"
-    rf"|\b{LATER}\b[^.\n]{{0,60}}?,? {I_WILL}{DO}\b"
+    rf"|\b{SOON}\b[^.\n]{{0,60}}?,? {I_WILL}{DO}\b"
     r"|\bI(?:'|\u2019)?(?:ve| have)? scheduled (?:an?|the) "  # a session timer dies with the session
-    r"|\bI(?:'|\u2019)?(?:ve| have)? (?:set up|set|created) an? [^.\n]{0,20}?(?:reminder|follow-up|timer)\b"
-    r"|(?:等(?!你)|到時|聽日|明天|下週|下星期|遲啲|稍後)[^。\n]{0,20}(?:我會|我再|我就|再幫你)", re.I)
+    r"|\bI(?:'|\u2019)?(?:ve| have)? (?:set up|set) an? [^.\n]{0,20}?(?:reminder|follow-up)(?= (?:for|to|on|at|tomorrow|tonight)\b|[.,!;]|$)"
+    r"|(?:等(?!你|一下|陣)|到時|聽日|明天|下週|下星期|遲啲|稍後)[^。\n]{0,20}(?:我會|我再|我就|再幫你)", re.I)
 TAIL_BYTES = 8_000_000
+STATE_DIR = Path(os.environ.get("AGENT_GUARDRAILS_STATE") or Path.home() / ".cache" / "agent-guardrails")
 WAIT_LINE = re.compile(r"\bWAIT\b[^\n]*review-by:\s*\d{4}-\d{2}-\d{2}")
 STARTED = re.compile(r"(?:agentId|running in background with ID): ?([A-Za-z0-9_-]+)")
 FINISHED = re.compile(r'<task-id>([A-Za-z0-9_-]+)</task-id>|"task_id": "([A-Za-z0-9_-]+)"')
@@ -48,9 +52,9 @@ def _is_human(entry: dict) -> bool:
     if entry.get("type") != "user" or entry.get("isMeta"):
         return False
     content = (entry.get("message") or {}).get("content")
-    if isinstance(content, str):
-        return True
-    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "text" for b in content)
+    if isinstance(content, list):
+        content = next((b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"), None)
+    return isinstance(content, str) and not content.lstrip().startswith(("Stop hook feedback", "<task-notification>"))
 
 
 def background_work(lines: list[dict]) -> bool:
@@ -87,9 +91,7 @@ def last_turn(lines: list[dict]) -> tuple[str, bool]:
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
-        if event.get("stop_hook_active"):
-            return 0
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         lines = []
         transcript = Path(event.get("transcript_path") or "")
         if transcript.is_file():
@@ -98,13 +100,21 @@ def main() -> int:
                 raw_lines = fh.read().decode("utf-8", "ignore").splitlines()
             for raw in raw_lines:
                 try:
-                    lines.append(json.loads(raw))
+                    row = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
+                if isinstance(row, dict):
+                    lines.append(row)
         text, wrote = last_turn(lines)
         promise = find_promise(event.get("last_assistant_message") or text)
         if not promise or wrote or background_work(lines):
             return 0
+        key = f"{event.get('session_id')}|{sum(map(_is_human, lines))}|{promise if not lines else ''}"
+        asked = STATE_DIR / f"promise-{hashlib.sha256(key.encode()).hexdigest()[:16]}.asked"
+        if asked.exists():
+            return 0  # once for each message from the user
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        asked.touch()
         log("promise_gate", "block", promise, event.get("session_id", ""))
     except Exception:  # noqa: BLE001 - never trap the user because the guard itself broke
         return 0

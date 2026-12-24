@@ -3,7 +3,7 @@
 
 Claude Code sends the tool call as JSON on stdin. Exit code 2 = block, stderr is shown to the model.
 
-The command is split into segments (on ; && || | newlines, $( and backticks), wrapper words
+The command is split into segments (on ; && || | newlines, $( and backticks, outside quotes), wrapper words
 such as sudo / env / xargs / command are skipped, and the *program* of each segment is checked.
 So `echo rm` or `npm rm` pass, while `/bin/rm x`, `xargs rm`, `bash -c "rm x"` are blocked.
 """
@@ -24,7 +24,7 @@ WRAPPERS = {"sudo", "env", "command", "xargs", "nohup", "time", "nice", "exec", 
             "then", "do", "else", "elif", "{", "!"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-SPLIT = re.compile(r"\|\||&&|[;|&\n`]|\$\(|\(|\)")
+SEPARATORS = ";|&\n`()"
 
 # wrapper -> flags of that wrapper that take a separate value
 WRAPPER_ARG_FLAGS = {"sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"},
@@ -89,6 +89,52 @@ def _git_reason(args: list[str]) -> str | None:
     return None
 
 
+def _closing(text: str, start: int) -> int:
+    """Index of the ")" that closes a "$(" whose contents begin at start."""
+    level = 1
+    for i in range(start, len(text)):
+        level += {"(": 1, ")": -1}.get(text[i], 0)
+        if not level:
+            return i
+    return len(text)
+
+
+def _segments(command: str) -> list[str]:
+    """Split into simple commands. Separators inside quotes are text, but "$(...)" inside double quotes still runs."""
+    out, buf, quote, i = [], "", "", 0
+    while i < len(command):
+        char = command[i]
+        if char == "\\" and quote != "'":
+            buf += command[i:i + 2]
+            i += 2
+            continue
+        if quote == '"' and (char == "`" or command.startswith("$(", i)):
+            start = i + (1 if char == "`" else 2)
+            end = command.find("`", start) if char == "`" else _closing(command, start)
+            end = len(command) if end < 0 else end
+            out += _segments(command[start:end])
+            i = end + 1
+            continue
+        if quote:
+            quote = "" if char == quote else quote
+            buf += char
+        elif char in "'\"":
+            quote = char
+            buf += char
+        elif char == "#" and (not buf or buf[-1].isspace()):  # a comment, up to the end of the line
+            i = (command + "\n").find("\n", i)
+            continue
+        elif char in SEPARATORS:
+            out.append(buf)
+            buf = ""
+        else:
+            buf += char
+        i += 1
+    if quote:  # unbalanced quotes: be careful and split everywhere
+        return re.split(r"[;|&\n`()]", command)
+    return out + [buf]
+
+
 def _segment_reason(segment: str, depth: int = 0) -> str | None:
     try:
         tokens = shlex.split(segment, posix=True)
@@ -99,7 +145,8 @@ def _segment_reason(segment: str, depth: int = 0) -> str | None:
         return None
     if prog in DELETERS:
         return f"permanent delete ({prog})"
-    if prog == "find" and ("-delete" in args or any(os.path.basename(a) in DELETERS for a in args)):
+    if prog == "find" and ("-delete" in args or any(os.path.basename(a) in DELETERS for a in args)
+                           or (depth < 3 and any(" " in a and check(a, depth + 1) for a in args))):
         return "find -delete / -exec rm"
     if depth < 3 and prog == "eval":
         return check(" ".join(args), depth + 1)
@@ -121,7 +168,7 @@ def _drop_file_text(command: str) -> str:
 def check(command: str, depth: int = 0) -> str | None:
     """Return a block reason, or None if the command is allowed."""
     command = _drop_file_text(command)
-    for segment in SPLIT.split(command):
+    for segment in _segments(command):
         if segment.strip():
             reason = _segment_reason(segment, depth)
             if reason:
@@ -131,7 +178,7 @@ def check(command: str, depth: int = 0) -> str | None:
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         if event.get("tool_name") != "Bash":
             return 0
         command = str((event.get("tool_input") or {}).get("command", ""))

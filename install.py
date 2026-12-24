@@ -64,14 +64,23 @@ def quote(path: Path) -> str:
 
 
 def python_cmd() -> str:
-    """The interpreter to put in settings.json."""
+    """The interpreter to put in settings.json: plain python3 where that is new enough, else the one running now."""
     if os.name != "nt" and shutil.which("python3"):
-        return "python3"
+        probe = subprocess.run(["python3", "-c", "import sys; sys.exit(sys.version_info < (3, 10))"], capture_output=True)
+        if probe.returncode == 0:
+            return "python3"
     return quote(Path(sys.executable))
 
 
 def hook_command(script: str) -> str:
-    return f"{python_cmd()} {quote(REPO / 'hooks' / script)}"
+    """Python exits with 2 when a file is missing, and 2 means "block" to Claude Code. So a deleted or moved
+    folder would lock the user out of every tool. Test for the file first and let everything through without it."""
+    path = quote(REPO / "hooks" / script)
+    if os.name == "nt":  # works in Git Bash and in PowerShell
+        run = ("import os,sys;__file__=sys.argv[1];sys.path.insert(0,os.path.dirname(__file__));"
+               "os.path.isfile(__file__) and exec(open(__file__,encoding='utf-8').read())")
+        return f'{python_cmd()} -c "{run}" {path}'
+    return f"[ ! -f {path} ] || {python_cmd()} {path}"
 
 
 def is_ours(command: object, script: str | None = None) -> bool:
@@ -102,16 +111,26 @@ def _groups(settings: dict, event: str) -> list:
     return groups
 
 
-def registered(settings: dict, event: str, script: str) -> bool:
-    return any(is_ours(h.get("command"), script)
-               for g in _groups(settings, event) if isinstance(g, dict) and isinstance(g.get("hooks"), list)
-               for h in g["hooks"] if isinstance(h, dict))
+def our_hooks(settings: dict, event: str, script: str) -> list[dict]:
+    return [h for g in _groups(settings, event) if isinstance(g, dict) and isinstance(g.get("hooks"), list)
+            for h in g["hooks"] if isinstance(h, dict) and is_ours(h.get("command"), script)]
 
 
 def add_hooks(settings: dict) -> list[str]:
     added = []
     for event, matcher, script in HOOKS:
-        if registered(settings, event, script):
+        mine = our_hooks(settings, event, script)
+        if mine:
+            if mine[0].get("command") != hook_command(script):  # version 1 wording, or the folder has moved
+                mine[0].update(command=hook_command(script), timeout=15)
+                added.append(f"{event}: {script} (replaces an older entry)")
+            if len(mine) > 1:  # two copies would count every call twice
+                extra = {id(h) for h in mine[1:]}
+                for group in _groups(settings, event):
+                    if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                        group["hooks"] = [h for h in group["hooks"] if id(h) not in extra]
+                settings["hooks"][event] = [g for g in _groups(settings, event) if not isinstance(g, dict) or g.get("hooks") != []]
+                added.append(f"{event}: {script} (removed a duplicate)")
             continue
         group: dict = {"hooks": [{"type": "command", "command": hook_command(script), "timeout": 15}]}
         if matcher:
@@ -143,6 +162,18 @@ def remove_hooks(settings: dict) -> list[str]:
     return removed
 
 
+def write_private(path: Path, text: str) -> None:
+    """Replace a file in one step. Follows a symlink to the real file and keeps its permissions (new files: only you)."""
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    if path.exists():
+        shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
 def save_settings(path: Path, settings: dict) -> Path | None:
     """Back up the old file, then replace it atomically. Returns the backup path."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,9 +181,7 @@ def save_settings(path: Path, settings: dict) -> Path | None:
     if path.exists():
         backup = path.with_name(f"{path.name}.bak-agent-guardrails-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}")
         shutil.copy2(path, backup)
-    tmp = path.with_name(path.name + ".tmp-agent-guardrails")
-    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_private(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     return backup
 
 
@@ -291,9 +320,12 @@ def doctor(cfg: Path) -> int:
     print(f"agent-guardrails doctor -> {cfg}")
     ok = True
     for event, _, script in HOOKS:
-        found = registered(settings, event, script)
-        ok &= found
-        print(f"  {'ok     ' if found else 'MISSING'} {event}: {script}")
+        mine = our_hooks(settings, event, script)
+        good = len(mine) == 1 and mine[0].get("command") == hook_command(script)
+        ok &= good
+        print(f"  {'ok     ' if good else 'STALE  ' if mine else 'MISSING'} {event}: {script}")
+        if mine and not good:
+            print("          points to another folder or an older version. Run install.py from the folder you want to use.")
     for name in COPIES:
         found = (cfg / name).exists()
         ok &= found

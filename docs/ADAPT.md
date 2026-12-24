@@ -40,7 +40,7 @@ Five ideas carry the whole design. If you take nothing else, take these.
 
 **4. Guards step aside when they break**
 - Before: A buggy guard blocks forever and the session hangs.
-- After: Any internal error lets the agent continue; a gate gives up after three blocks and says so.
+- After: Any internal error lets the agent continue; the review gate lets go after three blocks.
 - Everyday picture: A circuit breaker that trips can always be reset by hand.
 
 **5. Count everything**

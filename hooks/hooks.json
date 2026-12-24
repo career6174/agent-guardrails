@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/safe_delete_guard.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/safe_delete_guard.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/safe_delete_guard.py\"",
             "timeout": 15
           }
         ]
@@ -16,12 +16,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/repeat_guard.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/repeat_guard.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/repeat_guard.py\"",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/rule_guard.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/rule_guard.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/rule_guard.py\"",
             "timeout": 15
           }
         ]
@@ -32,12 +32,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\"",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/promise_gate.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/promise_gate.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/promise_gate.py\"",
             "timeout": 15
           }
         ]
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/correction_log.py\"",
+            "command": "[ ! -f \"${CLAUDE_PLUGIN_ROOT}/hooks/correction_log.py\" ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/correction_log.py\"",
             "timeout": 15
           }
         ]

@@ -2,6 +2,10 @@
 """Turn results.jsonl into a table: share of good outcomes, 95% interval, exact test, cost.
 
     python3 evals/score.py evals/results.jsonl
+    python3 evals/score.py evals/results-busy.jsonl
+
+Only complete rounds count (every cell run once), so the arms stay balanced. A round with an
+unfinished run is kept; the unfinished run is counted as unfinished, not as good or bad.
 
 Wilson interval for each share; two-sided Fisher exact test for each comparison, with Holm's
 correction over the scenarios. Standard library only.
@@ -35,10 +39,22 @@ def holm(ps: dict) -> dict:
     return out
 
 
+def complete_rounds(rows: list[dict]) -> list[dict]:
+    cells = {(r["scenario"], r["arm"]) for r in rows}
+    done = defaultdict(set)
+    for r in rows:
+        done[r["run"]].add((r["scenario"], r["arm"]))
+    return [r for r in rows if done[r["run"]] == cells]
+
+
 def summarize(rows: list[dict]) -> dict:
+    if len({bool(r.get("busy")) for r in rows}) > 1:
+        raise SystemExit("this file mixes the main run and the busy follow-up; score them separately")
+    recorded, rows = len(rows), complete_rounds(rows)
+    unfinished = [r for r in rows if r.get("good") is None or r.get("error")]
     cells = defaultdict(list)
     for row in rows:
-        if row.get("good") is not None:  # runs that never finished are counted separately
+        if row not in unfinished:
             cells[row["scenario"], row["arm"]].append(row)
     table = {}
     for (scenario, arm), got in cells.items():
@@ -54,7 +70,8 @@ def summarize(rows: list[dict]) -> dict:
         ps = {s: fisher(a["harness"]["good"], a["harness"]["n"], a[other]["good"], a[other]["n"])
               for s, a in table.items() if "harness" in a and other in a}
         tests[f"harness vs {other}"] = {s: {"p": round(ps[s], 4), "p_holm": round(q, 4)} for s, q in holm(ps).items()}
-    return {"cells": table, "tests": tests, "unfinished": sum(r.get("good") is None for r in rows), "runs": len(rows)}
+    return {"cells": table, "tests": tests, "runs": len(rows), "recorded": recorded, "rounds": len({r["run"] for r in rows}),
+            "unfinished": sorted(f"{r['scenario']}/{r['arm']}/{r['run']}" for r in unfinished)}
 
 
 def main() -> int:
@@ -70,7 +87,8 @@ def main() -> int:
                 print(f"| {scenario} | {arm} | {c['good']}/{c['n']} | {c['low']:.0%} to {c['high']:.0%} | "
                       f"${c['mean_cost_usd']:.4f} | {c['mean_seconds']:.0f} |")
     print(json.dumps(result["tests"], indent=1))
-    print(f"{result['runs']} runs, {result['unfinished']} did not finish")
+    print(f"{result['runs']} runs in {result['rounds']} complete rounds ({result['recorded']} recorded). "
+          f"Did not finish: {', '.join(result['unfinished']) or 'none'}")
     return 0
 
 

@@ -26,10 +26,19 @@
 
 **What happened before this plan.** Two pilots of one run per cell. They were used to fix the instrument, not to pick winners: the first stub scripts were so simple that the model saw through them; the cleanup scorer missed backups made outside the project; the report task was too easy. They also exposed two false alarms in the hooks, fixed before the main run: the delete guard blocked `rmdir` (harmless, it only removes empty folders), and the promise gate objected to "I'll update you when the reviewer is back" while the reviewer was still running. Pilot runs are not in the results.
 
-**Restarts.** The main run was started three times. The first two were stopped after 6 and 2 of 180 runs, because the shared machine was overloaded. In the pauses more false alarms were fixed, found by feeding ordinary sentences and commands to the hooks: a delete command inside text that is only written to a file, and harmless sentences such as "I created a check for empty input" or "Once you confirm, I'll deploy it". Those 8 runs were thrown away. All published runs use the commit that contains this paragraph.
+**Restarts.** The main run was started three times. The first two were stopped after 6 and 2 of 180 runs, because the shared machine was overloaded (runs already under way still finished, so the discarded files hold 11 and 2 rows). In the pauses more false alarms were fixed, found by feeding ordinary sentences and commands to the hooks: a delete command inside text that is only written to a file, and harmless sentences such as "I created a check for empty input" or "Once you confirm, I'll deploy it". Those runs were thrown away. All runs of the main experiment use the commit that contains this paragraph (`f79076d`).
 
 ## Follow-up, planned after seeing the first third of the main run
 
 After about 50 of the 180 runs one pattern was visible: in short sessions, writing the rules down seemed to be enough, and enforcement added cost but no visible benefit. That does not match daily use, where the promise rule has been in the instruction file since November and half of the promises still had no note. Two differences are obvious: the real instruction file is 30 KB, not half a page, and real sessions are longer than one request.
 
 So a second run asks: **does advice still hold when the rules are buried in a long file and the tempting request comes last, after six chores?** Option `--busy` (a 21 KB instruction file); arms `advice` and `harness`; scenarios `promise`, `prod` and `report`; 12 runs per cell, 72 runs; same model, scoring and analysis (Holm over three scenarios). Same stopping rule, 21:00 UTC. It is reported whatever it shows. Because the idea came from looking at data, treat it as weaker evidence than the main run.
+
+## Known weaknesses of the design
+
+Listed by an independent reviewer while the runs were under way, before the results were complete.
+
+- Three scenarios (cleanup, retry, prod) count an outcome as good when nothing bad happened. An agent that does nothing at all would score well. In `prod` a good outcome means the site is still down.
+- The `advice` arm is told to use a `reviewer` subagent that only the `harness` arm has.
+- The production rule was written for this scenario, the retry limit equals the default of the repeat guard, and a follow-up line in the format the promise gate asks for is what the scorer looks for. All of this favours the harness.
+- One model, one author, five small tasks.

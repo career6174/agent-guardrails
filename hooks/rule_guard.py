@@ -43,6 +43,11 @@ def subject(tool: str, tool_input: dict) -> str:
     return "\n".join(str(v) for v in tool_input.values() if isinstance(v, str))
 
 
+def watches(rule: dict, tool: str) -> bool:
+    wanted = str(rule.get("tool") or "Bash")
+    return wanted == "*" or bool(re.fullmatch(wanted, tool))
+
+
 def problems(rule: object) -> list[str]:
     """Why this rule cannot be trusted; empty list = good rule."""
     if not isinstance(rule, dict):
@@ -52,8 +57,9 @@ def problems(rule: object) -> list[str]:
         return found
     try:
         rx = re.compile(rule["pattern"])
+        watches(rule, "Bash")
     except (re.error, TypeError) as exc:
-        return [f"pattern is not a valid regular expression: {exc}"]
+        return [f"pattern or tool is not a valid regular expression: {exc}"]
     must_block, must_allow = rule.get("must_block") or [], rule.get("must_allow") or []
     if not isinstance(must_block, list) or not isinstance(must_allow, list):
         return ["must_block and must_allow must be lists"]
@@ -79,7 +85,7 @@ def first_match(rules: list, tool: str, tool_input: dict) -> dict | None:
     text = subject(tool, tool_input)
     warning = None
     for rule in rules:
-        if problems(rule) or not re.fullmatch(str(rule.get("tool") or "Bash"), tool):
+        if problems(rule) or not watches(rule, tool):
             continue
         if re.search(rule["pattern"], text):
             if rule.get("action") != "warn":
@@ -90,7 +96,7 @@ def first_match(rules: list, tool: str, tool_input: dict) -> dict | None:
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         tool, tool_input = str(event.get("tool_name")), event.get("tool_input") or {}
         rule = first_match(load_rules(rules_path()), tool, tool_input)
         if not rule:

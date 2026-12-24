@@ -42,20 +42,22 @@ def similarity(a: str, b: str) -> float:
 def earlier(prompt: str, session: str) -> list[dict]:
     """Past corrections like this one, from other sessions."""
     hits = []
-    try:
-        for raw in path().read_text(encoding="utf-8").splitlines():
+    if not path().exists():
+        return hits
+    for raw in path().read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
             row = json.loads(raw)
             if row.get("guard") == "correction" and row.get("session") != session[:64] \
                     and similarity(row.get("detail", ""), prompt) >= SIMILAR:
                 hits.append(row)
-    except (OSError, ValueError):
-        pass
+        except (ValueError, AttributeError, TypeError):  # one damaged line must not stop the log
+            continue
     return hits
 
 
 def main() -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))  # not the system code page
         prompt, session = str(event.get("prompt") or "")[:300], str(event.get("session_id") or "")
         if prompt.lstrip().startswith("<") or not CORRECTION.search(prompt):
             return 0

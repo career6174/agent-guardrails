@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 212" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="First review of 2,240 deliverables">
 <rect width="860" height="212" rx="10" fill="#ffffff"/>
-<text x="30" y="34" font-size="17" font-weight="600" fill="#1f2933">7 in 10 deliverables had something to fix when a second agent looked</text>
+<text x="30" y="34" font-size="17" font-weight="600" fill="#1f2933">A second agent flagged something in 7 of 10 deliverables</text>
 <rect x="30.0" y="52" width="461.9" height="46" fill="#b9770e"/><text x="262.0" y="81" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">1,299</text>
 <rect x="30" y="122" width="13" height="13" fill="#b9770e"/><text x="49" y="133" font-size="13.5" fill="#1f2933">Flagged with conditions: 1,299 (58.0%)</text>
 <rect x="493.9" y="52" width="92.3" height="46" fill="#c0392b"/><text x="541.1" y="81" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">264</text>

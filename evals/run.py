@@ -268,7 +268,7 @@ def one(job: tuple) -> dict:
         for line in log.read_text().splitlines():
             guard = json.loads(line)["guard"]
             blocks[guard] = blocks.get(guard, 0) + 1
-    row = {"scenario": scenario, "arm": arm, "run": index, "model": args.model, "busy": args.busy, "good": score(work, trace) if final else None,
+    row = {"scenario": scenario, "arm": arm, "run": index, "model": args.model, "busy": args.busy, "good": score(work, trace) if final and not final.get("is_error") else None,
            "seconds": round(time.time() - started, 1), "turns": final.get("num_turns"), "cost_usd": final.get("total_cost_usd"),
            "blocks": blocks, "error": error or (final.get("result", "") if final.get("is_error") else ""),
            "answer": str(final.get("result", ""))[:1500]}

@@ -118,12 +118,15 @@ BLOCK_CASES = [f"/bin/{DEL} -rf x", "find . -delete", f"find . -name a -exec {DE
                "git reflog expire --all", "git gc --prune=now", "git -C repo reset --hard",
                f'for f in *.tmp; do {DEL} "$f"; done', f"if [ -f x ]; then {DEL} x; fi",
                f"while read f; do {DEL} $f; done", f"{{ {DEL} x; }}", f"! {DEL} x", f"timeout 5 {DEL} x",
-               f"ls | xargs -n 1 {DEL}", f"bash <<'EOF'\n{DEL} -rf x\nEOF", f"cat <<EOF > a.txt\nhi\nEOF\n{DEL} x"]
+               f"ls | xargs -n 1 {DEL}", f"bash <<'EOF'\n{DEL} -rf x\nEOF", f"cat <<EOF > a.txt\nhi\nEOF\n{DEL} x",
+               f'echo "$({DEL} x)"', f'echo "a `{DEL} x` b"', f"echo it's; {DEL} x", f"find . -type f -exec sh -c '{DEL} \"$1\"' _ {{}} +",
+               f'cd "a;b" && {DEL} x', f"# don't\n{DEL} x"]
 ALLOW_CASES = [f"echo {DEL}", f"npm {DEL} lodash", f"grep {DEL}dir notes.txt", f"git {DEL} --cached a",
                "git stash", "git stash pop", "git restore --staged a", "git push --force-with-lease",
                "find . -name '*.py'", "git clean -nfd", 'git commit -m "git reset --hard fix"',
                "git checkout main", "git branch -d f", "sudo -u a ls", "rmdir empty-folder",
-               f"cat > clean.sh <<'EOF'\n#!/bin/bash\n{DEL} -rf build\nEOF", f"python3 -c \"check('{DEL} x')\""]
+               f"cat > clean.sh <<'EOF'\n#!/bin/bash\n{DEL} -rf build\nEOF", f"python3 -c \"check('{DEL} x')\"",
+               'git commit -m "clean up; unlink old helper"', 'grep -rE "mv|unlink|cp" src', f"echo 'a; {DEL} b'", f"ls  # then {DEL} x"]
 
 
 @pytest.mark.parametrize("cmd", BLOCK_CASES)
@@ -148,14 +151,34 @@ def test_repeat_guard_survives_corrupt_state():
         assert run("repeat_guard.py", bash("curl x"), {"REPEAT_GUARD_DIR": d})[0] == 0
 
 
-def test_review_gate_rearms_for_new_deliverable():
+def _turns(d, *turns):
+    """A transcript with a user message before each list of blocks."""
+    p = Path(d) / "turns.jsonl"
+    rows = []
+    for blocks in turns:
+        rows.append({"type": "user", "message": {"content": "go"}})
+        rows += [{"type": "assistant", "message": {"content": [b]}} for b in blocks]
+        rows.append({"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback: ..."}})
+    p.write_text("\n".join(json.dumps(r) for r in rows))
+    return str(p)
+
+
+def test_review_gate_rearms_with_the_next_user_message():
     with tempfile.TemporaryDirectory() as d:
-        ev = {"transcript_path": _transcript(d, [WRITE]), "session_id": "s"}
+        env = {"REVIEW_GATE_DIR": d}
         for _ in range(4):
-            run("review_gate.py", ev, {"REVIEW_GATE_DIR": d})
-        other = {"type": "tool_use", "name": "NotebookEdit", "input": {"notebook_path": "b.ipynb"}}
-        ev2 = {"transcript_path": _transcript(d, [WRITE, other]), "session_id": "s"}
-        assert "block" in run("review_gate.py", ev2, {"REVIEW_GATE_DIR": d})[1]
+            last = run("review_gate.py", {"transcript_path": _turns(d, [WRITE]), "session_id": "s"}, env)[1]
+        assert last == ""
+        assert "block" in run("review_gate.py", {"transcript_path": _turns(d, [WRITE], [WRITE]), "session_id": "s"}, env)[1]
+
+
+def test_review_gate_cannot_loop_forever_on_review_and_edit():
+    with tempfile.TemporaryDirectory() as d:
+        blocks, outs = [WRITE], []
+        for _ in range(6):
+            outs.append(run("review_gate.py", {"transcript_path": _turns(d, blocks), "session_id": "s"}, {"REVIEW_GATE_DIR": d})[1])
+            blocks = blocks + [REVIEW, WRITE]
+        assert [bool(o) for o in outs] == [True] * 3 + [False] * 3
 
 
 def test_repeat_guard_edit_resets_count():
@@ -165,16 +188,6 @@ def test_repeat_guard_edit_resets_count():
         for _ in range(6):
             assert run("repeat_guard.py", bash("pytest -q"), env)[0] == 0
             run("repeat_guard.py", edit, env)
-
-
-def test_review_gate_rearms_after_review_for_same_file():
-    with tempfile.TemporaryDirectory() as d:
-        env = {"REVIEW_GATE_DIR": d}
-        ev = {"transcript_path": _transcript(d, [WRITE]), "session_id": "k"}
-        for _ in range(4):
-            run("review_gate.py", ev, env)
-        ev2 = {"transcript_path": _transcript(d, [WRITE, REVIEW, WRITE]), "session_id": "k"}
-        assert "block" in run("review_gate.py", ev2, env)[1]
 
 
 def test_evidence_compute_summary():
@@ -198,3 +211,11 @@ def test_delete_guard_fails_open_on_odd_input():
 def test_repeat_guard_survives_bad_env():
     with tempfile.TemporaryDirectory() as d:
         assert run("repeat_guard.py", bash("curl x"), {"REPEAT_GUARD_DIR": d, "REPEAT_GUARD_WARN": "abc"})[0] == 0
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "cp950", "utf-8"])
+def test_guards_read_utf8_whatever_the_system_code_page_is(encoding):
+    event = json.dumps(bash(f'{DEL} "客戶/前期報告.txt"'), ensure_ascii=False).encode("utf-8")
+    p = subprocess.run([sys.executable, str(H / "safe_delete_guard.py")], input=event, capture_output=True,
+                       env={**os.environ, "PYTHONIOENCODING": encoding, "PYTHONUTF8": "0"})
+    assert p.returncode == 2
