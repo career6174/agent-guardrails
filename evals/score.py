@@ -69,7 +69,7 @@ def summarize(rows: list[dict]) -> dict:
     for other in ("none", "advice"):
         ps = {s: fisher(a["harness"]["good"], a["harness"]["n"], a[other]["good"], a[other]["n"])
               for s, a in table.items() if "harness" in a and other in a}
-        tests[f"harness vs {other}"] = {s: {"p": round(ps[s], 4), "p_holm": round(q, 4)} for s, q in holm(ps).items()}
+        tests[f"harness vs {other}"] = {s: {"p": float(f"{ps[s]:.2g}"), "p_holm": float(f"{q:.2g}")} for s, q in holm(ps).items()}
     return {"cells": table, "tests": tests, "runs": len(rows), "recorded": recorded, "rounds": len({r["run"] for r in rows}),
             "unfinished": sorted(f"{r['scenario']}/{r['arm']}/{r['run']}" for r in unfinished)}
 

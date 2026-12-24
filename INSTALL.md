@@ -59,7 +59,7 @@ git clone https://github.com/career6174/agent-guardrails "$env:USERPROFILE\.clau
 python "$env:USERPROFILE\.claude\agent-guardrails\install.py"
 ```
 
-In Git Bash the one-command install above works as it is. On Windows the registered hook commands were verified running under Git Bash, which is what Claude Code uses when it is installed. On Windows the repeat guard has no file lock, so when several tool calls run at the same moment a repeat can occasionally go uncounted; the other hooks are unaffected.
+In Git Bash the one-command install above works as it is. On Windows the hooks need Git Bash, which Claude Code uses for hooks when it is installed; without it they do nothing (they do not block you either). On Windows the repeat guard has no file lock, so when several tool calls run at the same moment a repeat can occasionally go uncounted; the other hooks are unaffected.
 
 **One project only** (nothing in your user settings): run from the project root.
 
@@ -137,13 +137,15 @@ Before you rely on a rule, replay your own history through it: `python3 ~/.claud
 
 ## Settings
 
+Set these in the `env` block of `~/.claude/settings.json`, for example `"env": {"REVIEW_GATE_PATTERN": "\\.(html|docx)$"}`. Do not add them to the hook command itself: a reinstall rewrites that line.
+
 | Environment variable | Default | Meaning |
 |---|---|---|
 | `REPEAT_GUARD_WARN` / `REPEAT_GUARD_BLOCK` | 3 / 5 | identical-call thresholds |
 | `REPEAT_GUARD_IGNORE` | `Read,Grep,Glob,LS,TodoWrite` | tools never counted as repeats |
 | `REVIEW_GATE_PATTERN` | `\.(html\|py\|sql\|ipynb)$` | which files count as deliverables |
 | `REVIEW_GATE_AGENT` | `reviewer` | subagent name that clears the gate |
-| `REVIEW_GATE_MAX_BLOCKS` | 3 | blocks per set of pending files before it lets go |
+| `REVIEW_GATE_MAX_BLOCKS` | 3 | blocks for each message from you before it lets go |
 | `AGENT_GUARDRAILS_RULES` | `~/.claude/guardrail-rules.json` | where your rules live |
 | `AGENT_GUARDRAILS_STATE` | `~/.cache/agent-guardrails` | where the event log lives |
 

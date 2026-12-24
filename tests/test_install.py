@@ -295,6 +295,15 @@ def test_symlink_and_permissions_of_the_settings_file_survive(tmp_path):
     assert "hooks" in json.loads(real.read_text(encoding="utf-8")) and real.stat().st_mode & 0o777 == 0o600
 
 
+def test_reinstall_keeps_a_timeout_the_user_chose(tmp_path):
+    run(tmp_path)
+    s = settings(tmp_path)
+    s["hooks"]["Stop"][0]["hooks"][0].update(timeout=60, command="python3 ~/.claude/agent-guardrails/hooks/review_gate.py")
+    (tmp_path / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    run(tmp_path)
+    assert settings(tmp_path)["hooks"]["Stop"][0]["hooks"][0]["timeout"] == 60 and len(commands(tmp_path)) == 6
+
+
 def test_duplicate_entries_are_reduced_to_one(tmp_path):
     run(tmp_path)
     s = settings(tmp_path)

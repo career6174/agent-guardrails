@@ -35,7 +35,7 @@ PROMISE = re.compile(
     r"|\bI(?:'|\u2019)?(?:ve| have)? scheduled (?:an?|the) "  # a session timer dies with the session
     r"|\bI(?:'|\u2019)?(?:ve| have)? (?:set up|set) an? [^.\n]{0,20}?(?:reminder|follow-up)(?= (?:for|to|on|at|tomorrow|tonight)\b|[.,!;]|$)"
     r"|(?:等(?!你|一下|陣)|到時|聽日|明天|下週|下星期|遲啲|稍後)[^。\n]{0,20}(?:我會|我再|我就|再幫你)", re.I)
-TAIL_BYTES = 8_000_000
+TAIL_BYTES = int(os.environ.get("GUARDRAILS_TAIL_BYTES", 8_000_000))
 STATE_DIR = Path(os.environ.get("AGENT_GUARDRAILS_STATE") or Path.home() / ".cache" / "agent-guardrails")
 WAIT_LINE = re.compile(r"\bWAIT\b[^\n]*review-by:\s*\d{4}-\d{2}-\d{2}")
 STARTED = re.compile(r"(?:agentId|running in background with ID): ?([A-Za-z0-9_-]+)")
@@ -109,7 +109,8 @@ def main() -> int:
         promise = find_promise(event.get("last_assistant_message") or text)
         if not promise or wrote or background_work(lines):
             return 0
-        key = f"{event.get('session_id')}|{sum(map(_is_human, lines))}|{promise if not lines else ''}"
+        message = next((str(e.get("uuid") or e.get("timestamp") or n) for n, e in reversed(list(enumerate(lines))) if _is_human(e)), "none")
+        key = f"{event.get('session_id')}|{message}|{promise if not lines else ''}"
         asked = STATE_DIR / f"promise-{hashlib.sha256(key.encode()).hexdigest()[:16]}.asked"
         if asked.exists():
             return 0  # once for each message from the user

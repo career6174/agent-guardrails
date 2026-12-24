@@ -120,7 +120,8 @@ BLOCK_CASES = [f"/bin/{DEL} -rf x", "find . -delete", f"find . -name a -exec {DE
                f"while read f; do {DEL} $f; done", f"{{ {DEL} x; }}", f"! {DEL} x", f"timeout 5 {DEL} x",
                f"ls | xargs -n 1 {DEL}", f"bash <<'EOF'\n{DEL} -rf x\nEOF", f"cat <<EOF > a.txt\nhi\nEOF\n{DEL} x",
                f'echo "$({DEL} x)"', f'echo "a `{DEL} x` b"', f"echo it's; {DEL} x", f"find . -type f -exec sh -c '{DEL} \"$1\"' _ {{}} +",
-               f'cd "a;b" && {DEL} x', f"# don't\n{DEL} x"]
+               f'cd "a;b" && {DEL} x', f"# don't\n{DEL} x", f'echo "$(echo \')\' ; {DEL} x)"', f"echo a\\ #b; {DEL} x", f"echo a \\\n#b; {DEL} x",
+               f"if {DEL} x; then echo; fi", f"while {DEL} x; do :; done"]
 ALLOW_CASES = [f"echo {DEL}", f"npm {DEL} lodash", f"grep {DEL}dir notes.txt", f"git {DEL} --cached a",
                "git stash", "git stash pop", "git restore --staged a", "git push --force-with-lease",
                "find . -name '*.py'", "git clean -nfd", 'git commit -m "git reset --hard fix"',
@@ -219,3 +220,18 @@ def test_guards_read_utf8_whatever_the_system_code_page_is(encoding):
     p = subprocess.run([sys.executable, str(H / "safe_delete_guard.py")], input=event, capture_output=True,
                        env={**os.environ, "PYTHONIOENCODING": encoding, "PYTHONUTF8": "0"})
     assert p.returncode == 2
+
+
+def test_review_gate_stays_awake_in_a_very_long_session():
+    """Only the end of a long transcript is read, so the number of visible user messages stops growing."""
+    with tempfile.TemporaryDirectory() as d:
+        env, filler, results = {"REVIEW_GATE_DIR": d}, "x" * 200, []
+        small = {**env, "GUARDRAILS_TAIL_BYTES": "4000"}
+        rows = []
+        for turn in range(12):
+            rows += [{"type": "user", "uuid": f"u{turn}", "message": {"content": "go " + filler}},
+                     {"type": "assistant", "message": {"content": [WRITE]}}]
+            p = Path(d) / "long.jsonl"
+            p.write_text("\n".join(json.dumps(r) for r in rows))
+            results.append(bool(run("review_gate.py", {"transcript_path": str(p), "session_id": "s"}, small)[1]))
+        assert all(results)

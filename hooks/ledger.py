@@ -11,7 +11,8 @@ from pathlib import Path
 
 
 MAX_BYTES = 5_000_000
-SECRET = re.compile(r"(?i)\b(pass(?:word|wd|phrase)?|token|secret|api[_-]?key|bearer)\b(\s*(?:is|[=:])?\s*)\S+"
+NAME = r"[\w-]*(?:password|passwd|passphrase|token|secret|api[_-]?key|access[_-]?key)[\w-]*"
+SECRET = re.compile(rf"(?i)({NAME}[\"']?\s*[=:]\s*[\"']?|\b(?:password|passphrase|token|api key|secret)\s+is\s+|\bbearer\s+)[^\s\"',;]+"
                     r"|\b(?:sk-|gh[pousr]_|xox[a-z]-|AKIA)[A-Za-z0-9_-]{8,}")
 
 
@@ -22,7 +23,7 @@ def path() -> Path:
 
 def hide_secrets(text: str) -> str:
     """Best effort: a password typed in a command or a correction should not end up in a log."""
-    return SECRET.sub(lambda m: f"{m[1]}{m[2]}[hidden]" if m[1] else "[hidden]", text)
+    return SECRET.sub(lambda m: f"{m[1]}[hidden]" if m[1] else "[hidden]", text)
 
 
 def log(guard: str, action: str, detail: str = "", session: str = "") -> None:

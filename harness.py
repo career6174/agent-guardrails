@@ -80,10 +80,13 @@ def fire(hook: str, event: dict, env: dict) -> bool:
     return proc.returncode == 2 or '"decision": "block"' in proc.stdout or "(rule " in proc.stdout
 
 
-def rule_event(rule: dict, text: str) -> dict:
-    """A tool call that contains one of the rule's own examples."""
-    tool = str(rule.get("tool") or "Bash").split("|")[0]
-    tool = tool if re.fullmatch(r"\w+", tool) else "Bash"
+def rule_event(rule: dict, text: str) -> dict | None:
+    """A tool call that contains one of the rule's own examples; None if no tool name can be worked out."""
+    wanted = str(rule.get("tool") or "Bash")
+    candidates = ["Bash", *re.findall(r"\w+", wanted)]
+    tool = next((t for t in candidates if rule_guard.watches(rule, t)), None)
+    if tool is None:
+        return None
     return {"tool_name": tool, "tool_input": {"command" if tool == "Bash" else "file_path": text}, "session_id": "canary"}
 
 
@@ -121,8 +124,9 @@ def check(_args: argparse.Namespace) -> int:
             with tempfile.TemporaryDirectory() as tmp:
                 env = {**os.environ, "AGENT_GUARDRAILS_STATE": tmp}
                 found = [f"did not fire in the hook on: {s}" for s in rule["must_block"]
-                         if not fire("rule_guard.py", rule_event(rule, s), env)]
-            line(not found, f"{name}" + (f": {'; '.join(found)}" if found else ""))
+                         if rule_event(rule, s) and not fire("rule_guard.py", rule_event(rule, s), env)]
+            note = "" if rule_event(rule, "x") else f" (examples checked; not fired, because \"{rule.get('tool')}\" names no single tool)"
+            line(not found, f"{name}" + (f": {'; '.join(found)}" if found else note))
         else:
             line(False, f"{name}: skipped, {'; '.join(found)}")
     print("All good." if ok else "Something is not working. A guard that fails is silent in daily use, so fix it now.")

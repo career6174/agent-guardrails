@@ -314,3 +314,29 @@ def test_secrets_are_not_logged(isolated_state):
     hook("correction_log.py", {"prompt": "still not working, password is hunter2 and key sk-abcdefgh12345", "session_id": "a"})
     text = (isolated_state / "events.jsonl").read_text(encoding="utf-8")
     assert "hunter2" not in text and "abcdefgh" not in text and "still not working" in text
+
+
+@pytest.mark.parametrize("tool", ["mcp__db__.*", "(Write|Edit)", "Write|Edit", "*"])
+def test_check_does_not_call_a_working_rule_broken(isolated_state, tool):
+    save_rules(isolated_state, {**RULE, "tool": tool})
+    p = harness("check")
+    assert p.returncode == 0, p.stdout
+
+
+@pytest.mark.parametrize("secret", ["DB_PASSWORD=hunter2 ./run", "OPENAI_API_KEY='hunter2'", '{"password": "hunter2"}', "password is hunter2", "Authorization: Bearer hunter2"])
+def test_common_ways_to_write_a_secret_are_hidden(secret):
+    sys.path.insert(0, str(ROOT / "hooks"))
+    import ledger
+    assert "hunter2" not in ledger.hide_secrets(secret)
+    assert ledger.hide_secrets("the token limit is still wrong") == "the token limit is still wrong"
+
+
+def test_promise_gate_stays_awake_in_a_very_long_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("GUARDRAILS_TAIL_BYTES", "3000")
+    rows, results = [], []
+    for turn in range(8):
+        rows += [{"type": "user", "uuid": f"u{turn}", "message": {"content": "go " + "x" * 300}},
+                 {"type": "assistant", "message": {"content": [say("I'll check it on Thursday.")]}}]
+        (tmp_path / "t.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        results.append(bool(hook("promise_gate.py", {"transcript_path": str(tmp_path / "t.jsonl"), "session_id": "s"})[1]))
+    assert all(results)

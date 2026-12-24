@@ -21,7 +21,7 @@ except ImportError:  # copied on its own: still works, just does not log
 
 DELETERS = {"rm", "shred", "unlink"}  # not rmdir: it only removes empty folders
 WRAPPERS = {"sudo", "env", "command", "xargs", "nohup", "time", "nice", "exec", "builtin", "doas", "timeout",
-            "then", "do", "else", "elif", "{", "!"}
+            "then", "do", "else", "elif", "if", "while", "until", "{", "!"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SEPARATORS = ";|&\n`()"
@@ -91,21 +91,32 @@ def _git_reason(args: list[str]) -> str | None:
 
 def _closing(text: str, start: int) -> int:
     """Index of the ")" that closes a "$(" whose contents begin at start."""
-    level = 1
-    for i in range(start, len(text)):
-        level += {"(": 1, ")": -1}.get(text[i], 0)
-        if not level:
-            return i
+    level, quote, i = 1, "", start
+    while i < len(text):
+        char = text[i]
+        if char == "\\" and quote != "'":
+            i += 1
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        else:
+            level += {"(": 1, ")": -1}.get(char, 0)
+            if not level:
+                return i
+        i += 1
     return len(text)
 
 
 def _segments(command: str) -> list[str]:
     """Split into simple commands. Separators inside quotes are text, but "$(...)" inside double quotes still runs."""
-    out, buf, quote, i = [], "", "", 0
+    out, buf, quote, i, escaped = [], "", "", 0, -1  # escaped: where buf ended after the last backslash
     while i < len(command):
         char = command[i]
         if char == "\\" and quote != "'":
-            buf += command[i:i + 2]
+            if command[i + 1:i + 2] != "\n":  # a backslash at the end of a line only joins the lines
+                buf += command[i:i + 2]
+            escaped = len(buf)
             i += 2
             continue
         if quote == '"' and (char == "`" or command.startswith("$(", i)):
@@ -121,7 +132,7 @@ def _segments(command: str) -> list[str]:
         elif char in "'\"":
             quote = char
             buf += char
-        elif char == "#" and (not buf or buf[-1].isspace()):  # a comment, up to the end of the line
+        elif char == "#" and (not buf or buf[-1].isspace()) and len(buf) != escaped:  # a comment, up to the end of the line
             i = (command + "\n").find("\n", i)
             continue
         elif char in SEPARATORS:

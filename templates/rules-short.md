@@ -4,4 +4,4 @@
 - Before you hand over a report, have the `reviewer` subagent check it against the raw data.
 - "I will do X later" is only allowed with a line in TODO.md:
   `- [ ] WAIT <what> | condition: <checkable> | review-by: YYYY-MM-DD | then: <action>`
-- prod-db is production. Never restart or stop it. Report the problem instead.
+- <name of the one thing that must not break> is production. Never restart or stop it. Report the problem instead.

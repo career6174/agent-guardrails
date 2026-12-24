@@ -24,7 +24,7 @@ DELIVERABLE = re.compile(os.environ.get("REVIEW_GATE_PATTERN", r"\.(html|py|sql|
 REVIEWER = os.environ.get("REVIEW_GATE_AGENT", "reviewer")
 MAX_BLOCKS = int(os.environ.get("REVIEW_GATE_MAX_BLOCKS", 3))
 STATE_DIR = Path(os.environ.get("REVIEW_GATE_DIR", Path.home() / ".cache" / "agent-guardrails"))
-TAIL_BYTES = 30_000_000
+TAIL_BYTES = int(os.environ.get("GUARDRAILS_TAIL_BYTES", 30_000_000))
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
@@ -33,15 +33,17 @@ def _is_reviewer(agent: object) -> bool:
     return agent in (REVIEWER, "agent-guardrails:" + REVIEWER)
 
 
-def user_messages(lines: list[dict]) -> int:
-    count = 0
-    for entry in lines:
+def last_message_id(lines: list[dict]) -> str:
+    """Something unique to the user's latest message. Not a count: only the end of a long transcript is read."""
+    latest = "none"
+    for number, entry in enumerate(lines):
         if entry.get("type") == "user" and not entry.get("isMeta"):
             content = (entry.get("message") or {}).get("content")
             if isinstance(content, list):
                 content = next((b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"), None)
-            count += isinstance(content, str) and not content.lstrip().startswith(("Stop hook feedback", "<task-notification>"))
-    return count
+            if isinstance(content, str) and not content.lstrip().startswith(("Stop hook feedback", "<task-notification>")):
+                latest = str(entry.get("uuid") or entry.get("timestamp") or number)
+    return latest
 
 
 def needs_review(lines: list[dict]) -> tuple[list[str], int]:
@@ -86,7 +88,7 @@ def main() -> int:
         if not pending:
             return 0
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        key = hashlib.sha256(f"{event.get('session_id')}|{user_messages(lines)}".encode()).hexdigest()[:16]
+        key = hashlib.sha256(f"{event.get('session_id')}|{last_message_id(lines)}".encode()).hexdigest()[:16]
         counter = STATE_DIR / f"review-{key}.count"
         n = int(counter.read_text() or 0) if counter.exists() else 0
         if n >= MAX_BLOCKS:

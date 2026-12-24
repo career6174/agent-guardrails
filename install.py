@@ -56,7 +56,7 @@ def quote(path: Path) -> str:
     text = path.as_posix()
     if os.name != "nt":
         return shlex.quote(text)
-    # Windows: hooks run in Git Bash or PowerShell; double quotes work in both, except for these.
+    # Windows: double quotes, which cannot hold these.
     if any(ch in text for ch in '"$`'):
         raise Abort(f'the path {text} contains one of " $ ` and cannot be quoted safely on Windows. '
                     "Clone the repo into a folder without them. Nothing was changed.")
@@ -76,7 +76,7 @@ def hook_command(script: str) -> str:
     """Python exits with 2 when a file is missing, and 2 means "block" to Claude Code. So a deleted or moved
     folder would lock the user out of every tool. Test for the file first and let everything through without it."""
     path = quote(REPO / "hooks" / script)
-    if os.name == "nt":  # works in Git Bash and in PowerShell
+    if os.name == "nt":  # for Git Bash, which Claude Code uses on Windows when it is installed
         run = ("import os,sys;__file__=sys.argv[1];sys.path.insert(0,os.path.dirname(__file__));"
                "os.path.isfile(__file__) and exec(open(__file__,encoding='utf-8').read())")
         return f'{python_cmd()} -c "{run}" {path}'
@@ -122,7 +122,8 @@ def add_hooks(settings: dict) -> list[str]:
         mine = our_hooks(settings, event, script)
         if mine:
             if mine[0].get("command") != hook_command(script):  # version 1 wording, or the folder has moved
-                mine[0].update(command=hook_command(script), timeout=15)
+                mine[0]["command"] = hook_command(script)
+                mine[0].setdefault("timeout", 15)
                 added.append(f"{event}: {script} (replaces an older entry)")
             if len(mine) > 1:  # two copies would count every call twice
                 extra = {id(h) for h in mine[1:]}
