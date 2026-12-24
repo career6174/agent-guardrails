@@ -2,7 +2,7 @@
 
 The hooks are the enforcement. These are the rules behind them, collected over months of running agents every day. A rule only earns a place here if it can be checked by a program or by a second agent; "be careful" does not count.
 
-Every rule has the same shape: **the rule, why it exists, and how it is enforced.** Three of them ship as hooks in this repository (rules 1, 4, 5). The rest are enforced in the original deployment by hooks that are not ported yet; here they come as instruction-file text and subagent templates.
+Every rule has the same shape: **the rule, why it exists, and how it is enforced.** Rules 1, 4, 5, 8 and 11 ship as hooks in this repository. The rest are enforced in the original deployment by hooks that are not ported; here they come as instruction-file text, subagents and skills. Rule 15 was added in version 2, and it is the one that keeps the others honest.
 
 ## 1. "Done" needs evidence someone else has opened
 
@@ -50,7 +50,7 @@ Every rule has the same shape: **the rule, why it exists, and how it is enforced
 
 - **Rule.** Name your crown-jewel service explicitly. Any action that *might* affect it is not taken; it is reported instead. If an agent sees it unhealthy during any task, it alerts the human immediately and carries on. This rule outranks every other instruction, including "finish the task".
 - **Why.** An agent once noticed the production service returning 503, wrote it down as a to-do and kept working. The service stayed down two more hours.
-- **Enforced by.** A short deny-list at the top of the instruction file (`templates/CLAUDE.md`), plus a PreToolUse hook on the specific commands (deployment-specific, not in this repo).
+- **Enforced by.** A short deny-list at the top of the instruction file (`templates/CLAUDE.md`), plus a rule in `guardrail-rules.json` for the specific commands, read by `hooks/rule_guard.py`.
 
 ## 9. Memory is layered, and every card is a bet
 
@@ -68,7 +68,7 @@ Every rule has the same shape: **the rule, why it exists, and how it is enforced
 
 - **Rule.** "I'll do X once Y happens" is only allowed if a dated, checkable line is written to the task file: what, the condition, a review-by date, and what happens at that date.
 - **Why.** "I'll check the first run on Thursday" is easy to say in a session that will not exist on Thursday.
-- **Enforced by.** A stop hook that spots conditional promises in the final answer and sends it back if no ledger line was written (in its first eight days, 55 of 86 such answers were sent back).
+- **Enforced by.** `hooks/promise_gate.py` spots promises in the final answer and sends it back if no dated line was written; `harness.py weekly` lists the ones that are due. In the original deployment 116 of 226 such answers had no line (15 November to 24 December 2026), and the share did not fall steadily over time: the habit does not form by itself, so the check has to stay.
 
 ## 12. Say whether it is finished, first
 
@@ -88,6 +88,12 @@ Every rule has the same shape: **the rule, why it exists, and how it is enforced
 - **Why.** A headless agent that opens an interactive prompt nobody can see hangs forever, and a gate that never gives up is the same thing.
 - **Enforced by.** In the hooks here, malformed input, odd environment values and corrupt state never block (tested), and the review gate gives up after three blocks on the same pending set (tested).
 
+## 15. Every rule carries its own exit
+
+- **Rule.** A rule is written with the incident behind it, one example it must stop, one it must let through, and the date it was added. Its hits are counted. Once a week, anything that never fires, stops normal work, or was replaced by a check is removed.
+- **Why.** Adding a rule feels safe and deleting one feels risky, so a harness only grows. The original deployment went from 1 registered hook to 66 in four months, its instruction file from 5 KB to 31 KB, and an audit of 54 parts found 29 that left no trace to judge them by.
+- **Enforced by.** `harness.py add-rule` refuses a rule without both examples; `harness.py weekly` lists candidates for removal; `harness.py check` fires every guard so a silent failure is seen.
+
 ---
 
 ## How the pieces fit
@@ -101,4 +107,4 @@ instruction file (rules, in priority order)
         └── ledgers ─────────── every verdict and every block is logged, so the system can be measured
 ```
 
-Start with rules 1, 4 and 5: they are the three hooks in this repository. Add the others as instruction-file text first, and turn one into a hook the second time it gets ignored.
+Start with the hooks in this repository. Add the other rules as instruction-file text first, and turn one into a check the second time it gets ignored: that is what the `encode-the-fix` skill is for.

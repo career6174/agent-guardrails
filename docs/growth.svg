@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 292" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="Registered hooks grew from 1 to 66 in four months">
+<rect width="860" height="292" rx="10" fill="#ffffff"/>
+<text x="30" y="32" font-size="17" font-weight="600" fill="#1f2933">Left alone, a harness only grows: 1 hook in August, 66 in December</text>
+<line x1="70" x2="810" y1="232" y2="232" stroke="#e4e7eb"/><text x="60" y="236" font-size="12" fill="#5b6770" text-anchor="end">0</text>
+<line x1="70" x2="810" y1="182.85714285714286" y2="182.85714285714286" stroke="#e4e7eb"/><text x="60" y="186.85714285714286" font-size="12" fill="#5b6770" text-anchor="end">20</text>
+<line x1="70" x2="810" y1="133.71428571428572" y2="133.71428571428572" stroke="#e4e7eb"/><text x="60" y="137.71428571428572" font-size="12" fill="#5b6770" text-anchor="end">40</text>
+<line x1="70" x2="810" y1="84.57142857142858" y2="84.57142857142858" stroke="#e4e7eb"/><text x="60" y="88.57142857142858" font-size="12" fill="#5b6770" text-anchor="end">60</text>
+<text x="150.9" y="252" font-size="12" fill="#5b6770" text-anchor="middle">Sep</text>
+<text x="324.4" y="252" font-size="12" fill="#5b6770" text-anchor="middle">Oct</text>
+<text x="503.6" y="252" font-size="12" fill="#5b6770" text-anchor="middle">Nov</text>
+<text x="677.0" y="252" font-size="12" fill="#5b6770" text-anchor="middle">Dec</text>
+<path d="M70.0 229.5H87.3V227.1H93.1V227.1H168.3V224.6H405.3V214.8H422.7V207.4H434.2V185.3H445.8V175.5H451.6V177.9H457.3V170.6H468.9V155.8H555.6V138.6H590.3V116.5H619.2V111.6H625.0V104.2H630.8V101.8H642.3V101.8H648.1V101.8H665.5V94.4H688.6V94.4H723.3V91.9H734.8V89.5H752.2V84.6H758.0V77.2H763.8V74.7H769.5V72.3H775.3V77.2H786.9V74.7H798.4V72.3H810.0V77.2" fill="none" stroke="#c0392b" stroke-width="2.5"/>
+<circle cx="775.3" cy="69.8" r="4.5" fill="#c0392b"/><text x="765.3" y="61.8" font-size="13" font-weight="600" fill="#c0392b" text-anchor="end">peak 66, first cuts follow</text>
+<text x="30" y="278" font-size="12.5" fill="#5b6770">Hook registrations in the author's private setup, read from dated settings files. 63 on 24 December.</text>
+</svg>

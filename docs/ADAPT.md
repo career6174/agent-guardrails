@@ -59,7 +59,7 @@ Why a second agent and not a self-check: an agent asked to check its own conclus
 | Claude Code on macOS, Linux or WSL | The one command at the top of the [README](../README.md) | Everything |
 | Claude Code on Windows | `git clone` then `python install.py` ([INSTALL.md](../INSTALL.md#other-routes)) | Everything |
 | You may not edit user settings (company laptop) | `CLAUDE_CONFIG_DIR=./.claude python3 install.py` inside one project | Everything, in that project only |
-| Your settings are centrally managed and hooks are locked | Ask the administrator to add the three entries from [INSTALL.md](../INSTALL.md#manual-install); meanwhile use section 3 | Rules and reviewer now, hooks when approved |
+| Your settings are centrally managed and hooks are locked | Ask the administrator to add the entries from [INSTALL.md](../INSTALL.md#manual-install); meanwhile use section 3 | Rules and reviewer now, hooks when approved |
 | You already have your own hooks | Run the installer: it appends and never rewrites your entries. If one of ours overlaps with yours, install the others by hand | The guards you choose |
 | You want one guard only | Copy one file from `hooks/`, add one settings entry | That guard |
 | Another agent tool with hooks | Section 4 | The same checks, wired to your tool |
@@ -86,17 +86,21 @@ Most tools that can run commands have some way to run a program before a tool ca
 | `safe_delete_guard.py` | The shell command about to run | Exit code 2, reason on stderr | `check(command)`: a pure function, returns a reason or `None`. No Claude-specific code |
 | `repeat_guard.py` | Tool name, tool input, a session id | Exit code 2; a JSON warning before that | `fingerprint()` and `record()`: hash the call, count it in a 20-call window |
 | `review_gate.py` | The session transcript as JSON lines | A JSON object `{"decision": "block", "reason": ...}` on stdout | `needs_review(lines)`: which deliverables were written after the last review |
+| `rule_guard.py` | Tool name, tool input | Exit code 2, or a JSON warning | `problems()` and `first_match()`: rules are plain JSON, so they move without changes |
+| `promise_gate.py` | The transcript, or just the final answer | The same JSON object as the review gate | `find_promise(text)`: returns the promise or `None` |
+| `correction_log.py` | The user's message, a session id | Never blocks | `similarity()`: compares a correction with earlier ones |
+| `harness.py` | The event log, `TODO.md` files, the instruction file | Not applicable | All of it: it does not depend on the agent tool |
 | `agents/reviewer.md`, `agents/scout.md` | Nothing | Not applicable | Plain Markdown prompts; the front matter is the only Claude-specific part |
 | `templates/CLAUDE.md`, `docs/PLAYBOOK.md` | Nothing | Not applicable | Plain text; rename to whatever your tool loads (`AGENTS.md`, a rules file) |
 
-The input the three hooks expect on stdin is JSON with these fields: `tool_name`, `tool_input` (for shell calls, `tool_input.command`), `session_id`, and for the review gate `transcript_path`. If your tool sends different field names, a ten-line wrapper that renames them is the whole port.
+The input the hooks expect on stdin is JSON with these fields: `tool_name`, `tool_input` (for shell calls, `tool_input.command`), `session_id`, for the two stop gates `transcript_path`, and for the correction log `prompt`. If your tool sends different field names, a ten-line wrapper that renames them is the whole port.
 
 The fastest way to do the port is to let your own agent do it. Paste this:
 
 ```
-Read https://github.com/career6174/agent-guardrails : docs/ADAPT.md, the three files in hooks/, and tests/test_hooks.py.
+Read https://github.com/career6174/agent-guardrails : docs/ADAPT.md, the files in hooks/, and the tests in tests/.
 Then look up how hooks (or the closest equivalent) work in <name of my tool>.
-Port the three guards so they run in my tool. Keep the check logic unchanged; write only a thin adapter for the input and output format.
+Port the guards so they run in my tool. Keep the check logic unchanged; write only a thin adapter for the input and output format.
 Port the tests too and run them. Show me each file before you install it, and tell me plainly which guard could not be ported and why.
 ```
 
@@ -104,12 +108,14 @@ Only Claude Code has been tested here. For any other tool, treat the table above
 
 ## 5. Build your own guard in five steps
 
+Most guards do not need code any more: `harness.py add-rule` covers anything a pattern can recognise ([how](../INSTALL.md#write-your-own-rule)). Use this recipe when a pattern is not enough.
+
 This is the recipe every guard in this repository went through.
 
 1. **Start from an incident, not an idea.** Write one sentence: what the agent did, and what it cost. No incident, no guard. (Ours: one `git stash` swept away 6,033 uncommitted files.)
 2. **Write the smallest check that would have stopped it.** One file, standard library, a pure function that takes the action and returns a reason or nothing. Keep it small enough to read in one sitting.
 3. **Make it fail open, and test that.** Feed it garbage input, a missing file, a corrupt state file. In every case the agent must be allowed to continue.
-4. **Have a different agent attack it.** Give a reviewer the code and ask for inputs that get past it. Every bypass becomes a test. The delete guard here went from 9 tests to 62 this way, over five rounds.
+4. **Have a different agent attack it.** Give a reviewer the code and ask for inputs that get past it. Every bypass becomes a test. The hooks here went from 9 tests to 62 this way, over five rounds, before version 1 was released.
 5. **Log and review after two weeks.** Count blocks. A guard that never fires may be unnecessary; a guard that fires on normal work is wrong and gets fixed or removed.
 
 A rule that cannot be checked by a program or by a second agent is a wish. Keep it in the instruction file if you like, and do not rely on it.

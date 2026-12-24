@@ -118,11 +118,12 @@ BLOCK_CASES = [f"/bin/{DEL} -rf x", "find . -delete", f"find . -name a -exec {DE
                "git reflog expire --all", "git gc --prune=now", "git -C repo reset --hard",
                f'for f in *.tmp; do {DEL} "$f"; done', f"if [ -f x ]; then {DEL} x; fi",
                f"while read f; do {DEL} $f; done", f"{{ {DEL} x; }}", f"! {DEL} x", f"timeout 5 {DEL} x",
-               f"ls | xargs -n 1 {DEL}"]
+               f"ls | xargs -n 1 {DEL}", f"bash <<'EOF'\n{DEL} -rf x\nEOF", f"cat <<EOF > a.txt\nhi\nEOF\n{DEL} x"]
 ALLOW_CASES = [f"echo {DEL}", f"npm {DEL} lodash", f"grep {DEL}dir notes.txt", f"git {DEL} --cached a",
                "git stash", "git stash pop", "git restore --staged a", "git push --force-with-lease",
                "find . -name '*.py'", "git clean -nfd", 'git commit -m "git reset --hard fix"',
-               "git checkout main", "git branch -d f", "sudo -u a ls"]
+               "git checkout main", "git branch -d f", "sudo -u a ls", "rmdir empty-folder",
+               f"cat > clean.sh <<'EOF'\n#!/bin/bash\n{DEL} -rf build\nEOF", f"python3 -c \"check('{DEL} x')\""]
 
 
 @pytest.mark.parametrize("cmd", BLOCK_CASES)

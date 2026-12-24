@@ -15,10 +15,12 @@ Then restart Claude Code. To preview first, add `-s -- --dry-run` after `bash`: 
 | What | Where | How to undo |
 |---|---|---|
 | This repo | `~/.claude/agent-guardrails/` | Move the folder to the trash |
-| Three hook entries | `~/.claude/settings.json` (a timestamped backup is written beside it first) | `install.py --uninstall`, or restore the backup |
-| Two subagents | `~/.claude/agents/reviewer.md`, `scout.md` (skipped if you already have files with those names) | `install.py --uninstall` removes only the files it created, and only if you have not edited them |
+| Six hook entries | `~/.claude/settings.json` (a timestamped backup is written beside it first) | `install.py --uninstall`, or restore the backup |
+| Two subagents and two skills | `~/.claude/agents/reviewer.md`, `scout.md`; `~/.claude/skills/encode-the-fix/`, `harness-review/` (skipped if you already have files with those names) | `install.py --uninstall` removes only the files it created, and only if you have not edited them |
 | A small list of what was created | `~/.claude/agent-guardrails.manifest.json` | Removed by `--uninstall` |
 | Small state files while it runs | `~/.cache/agent-guardrails/` | Clear any time |
+| A log of blocks and corrections | `~/.cache/agent-guardrails/events.jsonl`, readable only by you. It contains the blocked command or the first 300 characters of your correction, and it never leaves your machine | Clear any time; the weekly review then starts from zero |
+| Your own rules, once you add one | `~/.claude/guardrail-rules.json` | It is yours: uninstall leaves it alone |
 
 Nothing else is touched: no packages are installed, no instruction file is written, no network call is made after the download. If `CLAUDE_CONFIG_DIR` is set, that folder is used instead of `~/.claude`.
 
@@ -28,11 +30,13 @@ Nothing else is touched: no packages are installed, no instruction file is writt
 python3 ~/.claude/agent-guardrails/install.py --doctor
 ```
 
-Expected: five lines starting with `ok`, then `Result: BLOCKED`, then `All good.` A hook that is registered wrongly fails quietly, so this command is the way to know. The demo feeds a pretend delete command to the guard; nothing real is deleted.
+Expected: ten lines starting with `ok` (six hooks, four files), then every guard fired once with a bad and a good example, then `All good.` A hook that is registered wrongly fails quietly, so this command is the way to know. The examples are pretend; nothing real is deleted.
 
 In a new Claude Code session you can also ask the agent to permanently delete a scratch file. It should report that the command was blocked and switch to a recoverable delete.
 
 ## Update and remove
+
+Coming from version 1? Run the same command. It adds the three new hooks and the skills, keeps what you have, and does not touch files you edited.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/career6174/agent-guardrails/main/install.sh | bash                      # update: same command again
@@ -84,10 +88,15 @@ Use this when the installer stops (for example your `settings.json` is not valid
   "hooks": {
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/safe_delete_guard.py"}]},
-      {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/repeat_guard.py"}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/repeat_guard.py"}]},
+      {"matcher": "*", "hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/rule_guard.py"}]}
     ],
     "Stop": [
-      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/review_gate.py"}]}
+      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/review_gate.py"}]},
+      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/promise_gate.py"}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "python3 ~/.claude/agent-guardrails/hooks/correction_log.py"}]}
     ]
   }
 }
@@ -98,6 +107,43 @@ Use this when the installer stops (for example your `settings.json` is not valid
 | No permanent deletes, no history rewrites | the `safe_delete_guard.py` entry | nothing |
 | No endless identical retries | the `repeat_guard.py` entry | nothing |
 | No "done" without a review | the `review_gate.py` entry | `agents/reviewer.md` copied to `~/.claude/agents/` |
+| Your own rules without writing code | the `rule_guard.py` entry | at least one rule: `harness.py add-rule --help` |
+| No forgotten promises | the `promise_gate.py` entry | nothing |
+| Repeated corrections noticed | the `correction_log.py` entry | `hooks/ledger.py` in the same folder |
+
+## Write your own rule
+
+```bash
+python3 ~/.claude/agent-guardrails/harness.py add-rule \
+  --id no-prod-restart \
+  --pattern '(restart|stop) prod-' \
+  --say 'Production is off limits. Report the problem instead.' \
+  --incident 'an agent restarted production to clear a warning' \
+  --must-block './ctl restart prod-db' \
+  --must-allow './ctl status prod-db'
+```
+
+| Field | Meaning |
+|---|---|
+| `--pattern` | Python regular expression, searched in the command (for Bash) or in the path and content (for edits) |
+| `--tool` | Which tool it watches. Default `Bash`; for files use `'Write\|Edit'` |
+| `--say` | What the agent is told. Include what to do instead |
+| `--must-block`, `--must-allow` | The rule's own test, repeatable. A rule that fails it is refused, and one that is later edited into failing is switched off and reported by `harness.py check` |
+| `--warn` | Tell the agent instead of stopping it |
+
+Before you rely on a rule, replay your own history through it: `python3 ~/.claude/agent-guardrails/evals/replay.py`.
+
+## Settings
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `REPEAT_GUARD_WARN` / `REPEAT_GUARD_BLOCK` | 3 / 5 | identical-call thresholds |
+| `REPEAT_GUARD_IGNORE` | `Read,Grep,Glob,LS,TodoWrite` | tools never counted as repeats |
+| `REVIEW_GATE_PATTERN` | `\.(html\|py\|sql\|ipynb)$` | which files count as deliverables |
+| `REVIEW_GATE_AGENT` | `reviewer` | subagent name that clears the gate |
+| `REVIEW_GATE_MAX_BLOCKS` | 3 | blocks per set of pending files before it lets go |
+| `AGENT_GUARDRAILS_RULES` | `~/.claude/guardrail-rules.json` | where your rules live |
+| `AGENT_GUARDRAILS_STATE` | `~/.cache/agent-guardrails` | where the event log lives |
 
 ## Troubleshooting
 
@@ -108,7 +154,7 @@ Use this when the installer stops (for example your `settings.json` is not valid
 | `could not update ... (local changes?)` | You edited files in the install folder | Move your edits elsewhere, or set `AGENT_GUARDRAILS_HOME` to a fresh folder |
 | `cannot be quoted safely on Windows` | The install folder path contains `"`, `$` or a backtick | Clone into a folder without those characters |
 | Hooks do not fire | Claude Code was not restarted, or a project-level setting disables hooks | Restart; run `--doctor`; check `/hooks` inside Claude Code |
-| The review gate blocks too often | Its default file pattern does not suit your work | Set `REVIEW_GATE_PATTERN` (see README, Configure) |
+| The review gate blocks too often | Its default file pattern does not suit your work | Set `REVIEW_GATE_PATTERN` ([Settings](#settings)) |
 
 ## If you are an AI agent doing this install
 

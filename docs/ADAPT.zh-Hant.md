@@ -86,23 +86,29 @@ AI 助手整出真實損失
 | `safe_delete_guard.py` | 就嚟要跑嘅指令 | 結束碼 2，原因寫去 stderr | `check(command)`：純函數，回傳原因或者 `None`，冇任何 Claude 專用嘅嘢 |
 | `repeat_guard.py` | 工具名、工具輸入、工作階段編號 | 結束碼 2；之前先出一個 JSON 警告 | `fingerprint()` 同 `record()`：將呼叫變成指紋，喺最近 20 次入面數 |
 | `review_gate.py` | 工作紀錄（一行一個 JSON） | 喺 stdout 印 `{"decision": "block", "reason": ...}` | `needs_review(lines)`：上次審查之後寫過邊啲成果 |
+| `rule_guard.py` | 工具名、工具輸入 | 退出碼 2，或者一段 JSON 提醒 | `problems()`、`first_match()`：規則係純 JSON，唔使改就搬得 |
+| `promise_gate.py` | 對話紀錄，或者淨係最後回覆 | 同審查閘一樣嘅 JSON | `find_promise(text)`：回傳嗰句承諾，冇就 `None` |
+| `correction_log.py` | 用家訊息、對話編號 | 從來唔擋 | `similarity()`：同舊糾正比有幾似 |
+| `harness.py` | 事件紀錄、`TODO.md`、指示檔 | 唔適用 | 成個檔：唔靠任何一款助手工具 |
 | `agents/reviewer.md`、`agents/scout.md` | 冇 | 唔適用 | 純 Markdown 提示；只有最頂嗰幾行係 Claude 專用 |
 | `templates/CLAUDE.md`、`docs/PLAYBOOK.md` | 冇 | 唔適用 | 純文字；改名做你個工具會讀嘅檔（例如 `AGENTS.md`） |
 
-三個攔截器由 stdin 收嘅 JSON 有呢幾個欄：`tool_name`、`tool_input`（指令放喺 `tool_input.command`）、`session_id`，審查閘另外要 `transcript_path`。如果你個工具嘅欄名唔同，寫十行轉接程式改名，就係成個搬遷。
+攔截器由 stdin 收嘅 JSON 有呢幾個欄：`tool_name`、`tool_input`（指令放喺 `tool_input.command`）、`session_id`，兩個「收工前」檢查另外要 `transcript_path`，糾正紀錄要 `prompt`。如果你個工具嘅欄名唔同，寫十行轉接程式改名，就係成個搬遷。
 
 最快嘅做法係叫你自己個助手搬，將下面呢段貼畀佢。
 
 ```
-Read https://github.com/career6174/agent-guardrails : docs/ADAPT.md, the three files in hooks/, and tests/test_hooks.py.
+Read https://github.com/career6174/agent-guardrails : docs/ADAPT.md, the files in hooks/, and the tests in tests/.
 Then look up how hooks (or the closest equivalent) work in <name of my tool>.
-Port the three guards so they run in my tool. Keep the check logic unchanged; write only a thin adapter for the input and output format.
+Port the guards so they run in my tool. Keep the check logic unchanged; write only a thin adapter for the input and output format.
 Port the tests too and run them. Show me each file before you install it, and tell me plainly which guard could not be ported and why.
 ```
 
 呢度只喺 Claude Code 測試過。其他工具請當上面張表係地圖，信搬過去之後跑通嘅測試，唔好信呢一頁。
 
 ## 5. 五步整你自己嘅攔截器
+
+而家大部分攔截唔使寫程式：認得出字眼嘅，一條 `harness.py add-rule` 就得（[點用](../INSTALL.md#write-your-own-rule)）。字眼認唔出，先用下面五步。
 
 呢個 repo 每一個攔截器都係咁整出嚟。
 

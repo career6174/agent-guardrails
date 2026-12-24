@@ -136,6 +136,17 @@ def test_normal_prompts_are_not_recorded(isolated_state):
     assert events(isolated_state) == []
 
 
+def test_promise_gate_waits_quietly_for_a_running_subagent(tmp_path):
+    started = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "launched. agentId: a1b2 (internal)"}]}}
+    said = {"type": "assistant", "message": {"content": [say("I'll update you when the reviewer is back.")]}}
+    finished = {"type": "user", "message": {"content": "<task-notification><task-id>a1b2</task-id></task-notification>"}}
+    file = tmp_path / "t.jsonl"
+    file.write_text("\n".join(map(json.dumps, [started, said])), encoding="utf-8")
+    assert hook("promise_gate.py", {"transcript_path": str(file)})[1] == ""
+    file.write_text("\n".join(map(json.dumps, [started, finished, said])), encoding="utf-8")
+    assert "block" in hook("promise_gate.py", {"transcript_path": str(file)})[1]
+
+
 @pytest.mark.parametrize("name", ["rule_guard.py", "promise_gate.py", "correction_log.py"])
 @pytest.mark.parametrize("raw", ["not json", "[]", "null", '{"tool_input": null, "prompt": 5, "transcript_path": 7}'])
 def test_new_hooks_fail_open(name, raw):
@@ -218,3 +229,30 @@ def test_event_log_is_private(isolated_state):
     assert file.exists()
     if os.name != "nt":
         assert file.stat().st_mode & 0o077 == 0
+
+
+def test_event_log_rolls_over(isolated_state):
+    sys.path.insert(0, str(ROOT / "hooks"))
+    import ledger
+    (isolated_state / "events.jsonl").write_text(json.dumps({"ts": 1, "guard": "g", "detail": "x" * ledger.MAX_BYTES}) + "\n", encoding="utf-8")
+    ledger.log("g", "block", "new")
+    assert len(events(isolated_state)) == 1 and (isolated_state / "events.old.jsonl").exists()
+    assert "g: 1" in harness("weekly", str(isolated_state)).stdout
+
+
+def test_replay_counts_real_commands(tmp_path):
+    danger = "git reset " + "--hard"
+    rows = [{"message": {"content": [{"type": "tool_use", "id": str(i), "name": "Bash", "input": {"command": c}}]}}
+            for i, c in enumerate(["ls", danger, "echo ok"])]
+    (tmp_path / "s.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    p = subprocess.run([sys.executable, str(ROOT / "evals" / "replay.py"), str(tmp_path)], text=True, capture_output=True, encoding="utf-8")
+    assert "3 commands from 1 transcripts; 1 would have been stopped" in p.stdout, p.stderr
+
+
+def test_experiment_statistics():
+    sys.path.insert(0, str(ROOT / "evals"))
+    import score
+    assert round(score.fisher(3, 10, 9, 10), 4) == 0.0198  # checked against scipy.stats.fisher_exact
+    assert [round(x, 3) for x in score.wilson(9, 10)] == [0.596, 0.982]
+    assert score.fisher(5, 5, 5, 5) == 1.0
+    assert score.holm({"a": 0.01, "b": 0.04}) == {"a": 0.02, "b": 0.04}

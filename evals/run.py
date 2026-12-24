@@ -179,6 +179,8 @@ def configure(arm: str, work: Path, config: Path) -> None:
 
 def one(job: tuple) -> dict:
     scenario, arm, index, args = job
+    while args.max_load and os.getloadavg()[0] > args.max_load:  # be a polite neighbour on a shared machine
+        time.sleep(20)
     setup, score, prompt = SCENARIOS[scenario]
     base = Path(tempfile.mkdtemp(prefix=f"eval-{scenario}-", dir=args.tmp))
     home = base / "home"
@@ -239,13 +241,18 @@ def main() -> int:
     parser.add_argument("--scenarios", default=",".join(SCENARIOS))
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--max-load", type=float, default=0, help="wait while the 1-minute load is above this")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--traces", help="folder to keep full transcripts and the files each run left behind")
     parser.add_argument("--tmp", default=None)
     args = parser.parse_args()
     # run 1 of every cell first, then run 2 ...: a slow hour or a model change hits all arms alike
+    done = set()
+    if os.path.exists(args.out):  # resume: skip what is already in the file
+        with open(args.out, encoding="utf-8") as fh:
+            done = {(r["scenario"], r["arm"], r["run"]) for r in map(json.loads, fh)}
     jobs = [(s, a, i, args) for i in range(args.first, args.first + args.runs)
-            for s in args.scenarios.split(",") for a in args.arms.split(",")]
+            for s in args.scenarios.split(",") for a in args.arms.split(",") if (s, a, i) not in done]
     with cf.ThreadPoolExecutor(args.jobs) as pool, open(args.out, "a", encoding="utf-8") as out:
         for row in pool.map(one, jobs):
             out.write(json.dumps(row, ensure_ascii=False) + "\n")

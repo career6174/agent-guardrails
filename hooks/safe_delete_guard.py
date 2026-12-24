@@ -30,6 +30,8 @@ SPLIT = re.compile(r"\|\||&&|[;|&\n`]|\$\(|\(|\)")
 WRAPPER_ARG_FLAGS = {"sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"},
                      "env": {"-u", "-C", "-S"}, "nice": {"-n"}, "doas": {"-u", "-C"},
                      "xargs": {"-n", "-P", "-L", "-s", "-E", "-d", "-I"}, "timeout": {"-s", "-k"}}
+HEREDOC = re.compile(r"^(?P<head>[^\n]*?<<-?[ \t]*(?P<q>['\"]?)(?P<end>\w+)(?P=q)[^\n]*)\n(?P<body>.*?)^[ \t]*(?P=end)[ \t]*$", re.S | re.M)
+RUNS_TEXT = re.compile(r"(?:^|[\s|;&(])(?:/\S*/)?(?:bash|sh|zsh|dash|ssh|eval|source)(?=[\s|;&)]|$)")
 DURATION = re.compile(r"^\d+(\.\d+)?[smhd]?$")
 SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 
@@ -111,8 +113,14 @@ def _segment_reason(segment: str, depth: int = 0) -> str | None:
     return None
 
 
+def _drop_file_text(command: str) -> str:
+    """Remove here-document bodies that are only written to a file; keep those a shell will run."""
+    return HEREDOC.sub(lambda m: m[0] if RUNS_TEXT.search(m["head"]) else m["head"], command)
+
+
 def check(command: str, depth: int = 0) -> str | None:
     """Return a block reason, or None if the command is allowed."""
+    command = _drop_file_text(command)
     for segment in SPLIT.split(command):
         if segment.strip():
             reason = _segment_reason(segment, depth)

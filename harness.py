@@ -117,16 +117,16 @@ def check(_args: argparse.Namespace) -> int:
 
 def read_events() -> list[dict]:
     rows = []
-    try:
-        for raw in ledger.path().read_text(encoding="utf-8", errors="ignore").splitlines():
+    for file in (ledger.path().with_name("events.old.jsonl"), ledger.path()):
+        if not file.is_file():
+            continue
+        for raw in file.read_text(encoding="utf-8", errors="ignore").splitlines():
             try:
                 row = json.loads(raw)
             except json.JSONDecodeError:
                 continue
             if isinstance(row, dict) and isinstance(row.get("ts"), (int, float)):
                 rows.append(row)
-    except OSError:
-        pass
     return rows
 
 
