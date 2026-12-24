@@ -14,7 +14,7 @@ A *harness* is everything around the model: the checks, helpers and habits that 
 - two **skills**: written procedures the agent follows, one to turn a mistake into a check, one for the weekly review
 - one maintenance script, `harness.py`
 
-Plain Python, nothing else to install, and the hooks are about 650 lines, so you can read them before you trust them.
+Plain Python, nothing else to install, and the hooks are about 750 lines, so you can read them before you trust them.
 
 ### Try it in five minutes
 
@@ -119,7 +119,7 @@ flowchart LR
 | After an update, or when it feels quiet | `harness.py check` | A guard that broke silently. Each one is fired with a bad and a good example |
 | Before you trust a new rule | `python3 evals/replay.py` | False alarms: your last 14 days of commands are replayed against it |
 
-What a weekly report looks like:
+<details><summary>What a weekly report looks like</summary>
 
 ```
 # Harness review, 2026-12-24 (last 7 days)
@@ -155,6 +155,8 @@ About 100 tokens loaded into every session (soft limit 2500).
 3. Keep or delete rule no-old-api (never fired in 112 days)
 4. Fix or remove a dead path in CLAUDE.md: ./docs/pricing.md
 ```
+
+</details>
 
 Three rules for pruning, learned the slow way:
 
@@ -201,7 +203,7 @@ Tests run on Linux, macOS and Windows: `pip install pytest && pytest -q tests`. 
 - 兩份**做法說明**（skill）：一份教佢將錯處變成檢查，一份用嚟做每週檢討
 - 一個保養工具 `harness.py`
 
-全部係純 Python，唔使裝其他嘢。檢查程式合共約 650 行，用之前可以成份讀完。
+全部係純 Python，唔使裝其他嘢。檢查程式合共約 750 行，用之前可以成份讀完。
 
 ### 五分鐘試晒
 
