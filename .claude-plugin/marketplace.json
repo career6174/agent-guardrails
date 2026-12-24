@@ -7,10 +7,10 @@
     {
       "name": "agent-guardrails",
       "source": "./",
-      "description": "Guardrails for AI coding agents: safe delete, repeat guard, review gate."
+      "description": "A small harness for AI coding agents: six hooks, two subagents, two skills, and a weekly review that keeps them working."
     }
   ],
   "metadata": {
-    "description": "agent-guardrails: hooks and subagents that make AI coding agents safer to trust."
+    "description": "agent-guardrails: turn each mistake an AI coding agent makes into a check it cannot forget."
   }
 }
