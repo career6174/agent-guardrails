@@ -109,5 +109,6 @@ Version 2 went through the loop it describes before release. The tests were gree
 | 1 | A newcomer agent with only the README | The headline incident (`git stash`) was not stopped by the guard that quoted it; no way to try a rule without knowing the event format | 153 to 156 |
 | 2 | Independent reviewer | **Deleting the install folder locked the user out of Claude Code** (also true for version 1); one mistyped rule silently disabled all the others; private settings became readable by other accounts; ten smaller points | 156 to 180 |
 | 3 | A fresh reviewer, on the fixes | Both end-of-turn gates fell asleep in very long sessions; `check` called good rules broken; common ways of writing a password were logged | 180 to 197 |
+| 4 | Continuous integration on Windows | The self-check called a working install stale when it ran under another Python | 197 to 198 |
 
 Version 1 had five rounds of its own and 62 tests, and still shipped the lockout.
