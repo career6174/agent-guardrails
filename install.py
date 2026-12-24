@@ -111,6 +111,12 @@ def _groups(settings: dict, event: str) -> list:
     return groups
 
 
+def up_to_date(command: object, script: str) -> bool:
+    """Runs this checkout's script and tests for the file first. Which Python it uses is the user's business."""
+    text = str(command)
+    return quote(REPO / "hooks" / script) in text and ("[ ! -f " in text or "os.path.isfile" in text)
+
+
 def our_hooks(settings: dict, event: str, script: str) -> list[dict]:
     return [h for g in _groups(settings, event) if isinstance(g, dict) and isinstance(g.get("hooks"), list)
             for h in g["hooks"] if isinstance(h, dict) and is_ours(h.get("command"), script)]
@@ -121,7 +127,7 @@ def add_hooks(settings: dict) -> list[str]:
     for event, matcher, script in HOOKS:
         mine = our_hooks(settings, event, script)
         if mine:
-            if mine[0].get("command") != hook_command(script):  # version 1 wording, or the folder has moved
+            if not up_to_date(mine[0].get("command"), script):  # version 1 wording, or the folder has moved
                 mine[0]["command"] = hook_command(script)
                 mine[0].setdefault("timeout", 15)
                 added.append(f"{event}: {script} (replaces an older entry)")
@@ -322,7 +328,7 @@ def doctor(cfg: Path) -> int:
     ok = True
     for event, _, script in HOOKS:
         mine = our_hooks(settings, event, script)
-        good = len(mine) == 1 and mine[0].get("command") == hook_command(script)
+        good = len(mine) == 1 and up_to_date(mine[0].get("command"), script)
         ok &= good
         print(f"  {'ok     ' if good else 'STALE  ' if mine else 'MISSING'} {event}: {script}")
         if mine and not good:

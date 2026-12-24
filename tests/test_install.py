@@ -304,6 +304,18 @@ def test_reinstall_keeps_a_timeout_the_user_chose(tmp_path):
     assert settings(tmp_path)["hooks"]["Stop"][0]["hooks"][0]["timeout"] == 60 and len(commands(tmp_path)) == 6
 
 
+def test_another_python_in_the_command_is_not_called_stale(tmp_path):
+    run(tmp_path)
+    s = settings(tmp_path)
+    for groups in s["hooks"].values():
+        for g in groups:
+            for h in g["hooks"]:
+                h["command"] = h["command"].replace("|| python3 ", "|| python3.12 ").replace("python.exe", "python3.exe")
+    (tmp_path / "settings.json").write_text(json.dumps(s), encoding="utf-8")
+    assert "STALE" not in run(tmp_path, "--doctor").stdout
+    assert "Already registered" in run(tmp_path).stdout
+
+
 def test_duplicate_entries_are_reduced_to_one(tmp_path):
     run(tmp_path)
     s = settings(tmp_path)
